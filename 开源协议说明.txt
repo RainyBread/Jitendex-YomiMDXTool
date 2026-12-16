@@ -1,0 +1,18 @@
+https://github.com/daxida/pangloss
+这个仓库似乎是针对Jitendex做了优化，可以做词典转换
+
+关于中文版Jitendex
+项目来自仓库 https://github.com/greyindex/jitendex-yomitan-zh/
+上游仍为Jitendex 2026-08-11；来源为Jitendex / JMdict / Tatoeba，沿用原署名与许可。历史词频来自Jiten Global 26-09-19 / CC BY-SA 4.0。
+
+关于Jitendex
+Legal
+You are free to use, modify, and redistribute Jitendex files under the terms of the Creative Commons Attribution-ShareAlike License (V4.0).
+
+Jitendex includes material from several copyrighted sources in compliance with the terms and conditions of those projects.
+
+JMdict (EDICT, etc.) dictionary data is provided by the Electronic Dictionaries Research Group. Visit edrdg.org for more information.
+Example sentences (Japanese and English) are provided by Tatoeba. This data is licensed CC BY 2.0 FR.
+Example pronunciation audio is provided by the Kanji alive project under a Creative Commons Attribution 4.0 International License.
+Positional information for the furigana displayed in headwords is provided by the JmdictFurigana project. This data is distributed under a Creative Commons Attribution-ShareAlike License.
+© 2025 Stephen Kraus - This work is licensed under a Creative Commons Attribution-ShareAlike 4.0 License

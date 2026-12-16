@@ -1,0 +1,92 @@
+﻿序号,类型,类别,代码,英文原文,建议中文,出现次数,备注
+1,界面标签,extra-label,forms-label,forms,词形,146307,已在前一轮汉化（词头/胶囊表）
+2,界面标签,,reference-label,See also,参见,54970,引用框（xref）标签
+3,界面标签,extra-label,sense-note-label,Note,注,12344,义项注释（sense-note）标签
+4,界面标签,extra-label,lang-source-label,Language of Origin,语源,10526,语源（lang-source）标签
+5,界面标签,extra-label,info-gloss-label,Explanation,说明,3994,补充说明（info-gloss）标签
+6,界面标签,extra-label,info-gloss-label,Literally,字面义,1588,补充说明（info-gloss）标签
+7,界面标签,,reference-label,Antonym,反义词,1496,反义框（antonym）标签
+8,界面标签,extra-label,info-gloss-label,Figuratively,比喻义,100,补充说明（info-gloss）标签
+9,文本模板,,redirect-note,redirected from {原词},重定向自 {原词},137460,重定向词条的说明文字（当前显示为「: redirected from X」）；覆盖 137460 次出现
+10,文本模板,,lang-source-quote,"{语言}: ""{引文}""",{语言}：“{引文}”,7541,语源中的引文格式（引文本身为外来原词，保留原文）
+11,文本模板,,lang-source-sep, & ,；,197,语源中多个语言条目之间的连接符
+12,语言名称,lang-source-content,English,English,英语,5025,语源中出现的语言名称（含 & 组合时按语言计次）
+13,语言名称,lang-source-content,French,French,法语,1560,语源中出现的语言名称（含 & 组合时按语言计次）
+14,语言名称,lang-source-content,German,German,德语,708,语源中出现的语言名称（含 & 组合时按语言计次）
+15,语言名称,lang-source-content,Italian,Italian,意大利语,633,语源中出现的语言名称（含 & 组合时按语言计次）
+16,语言名称,lang-source-content,Chinese,Chinese,汉语,565,语源中出现的语言名称（含 & 组合时按语言计次）
+17,语言名称,lang-source-content,Latin,Latin,拉丁语,358,语源中出现的语言名称（含 & 组合时按语言计次）
+18,语言名称,lang-source-content,Portuguese,Portuguese,葡萄牙语,296,语源中出现的语言名称（含 & 组合时按语言计次）
+19,语言名称,lang-source-content,Spanish,Spanish,西班牙语,235,语源中出现的语言名称（含 & 组合时按语言计次）
+20,语言名称,lang-source-content,Korean,Korean,韩语,194,语源中出现的语言名称（含 & 组合时按语言计次）
+21,语言名称,lang-source-content,Dutch,Dutch,荷兰语,183,语源中出现的语言名称（含 & 组合时按语言计次）
+22,语言名称,lang-source-content,Russian,Russian,俄语,158,语源中出现的语言名称（含 & 组合时按语言计次）
+23,语言名称,lang-source-content,Arabic,Arabic,阿拉伯语,131,语源中出现的语言名称（含 & 组合时按语言计次）
+24,语言名称,lang-source-content,Sanskrit,Sanskrit,梵语,108,语源中出现的语言名称（含 & 组合时按语言计次）
+25,语言名称,lang-source-content,Modern Greek,Modern Greek,现代希腊语,86,语源中出现的语言名称（含 & 组合时按语言计次）
+26,语言名称,lang-source-content,Ainu,Ainu,阿伊努语,56,语源中出现的语言名称（含 & 组合时按语言计次）
+27,语言名称,lang-source-content,Ancient Greek,Ancient Greek,古希腊语,54,语源中出现的语言名称（含 & 组合时按语言计次）
+28,语言名称,lang-source-content,Hindi,Hindi,印地语,38,语源中出现的语言名称（含 & 组合时按语言计次）
+29,语言名称,lang-source-content,Hebrew,Hebrew,希伯来语,36,语源中出现的语言名称（含 & 组合时按语言计次）
+30,语言名称,lang-source-content,Thai,Thai,泰语,33,语源中出现的语言名称（含 & 组合时按语言计次）
+31,语言名称,lang-source-content,Turkish,Turkish,土耳其语,26,语源中出现的语言名称（含 & 组合时按语言计次）
+32,语言名称,lang-source-content,Vietnamese,Vietnamese,越南语,22,语源中出现的语言名称（含 & 组合时按语言计次）
+33,语言名称,lang-source-content,Hawaiian,Hawaiian,夏威夷语,17,语源中出现的语言名称（含 & 组合时按语言计次）
+34,语言名称,lang-source-content,Swedish,Swedish,瑞典语,17,语源中出现的语言名称（含 & 组合时按语言计次）
+35,语言名称,lang-source-content,Malay,Malay,马来语,16,语源中出现的语言名称（含 & 组合时按语言计次）
+36,语言名称,lang-source-content,Ukrainian,Ukrainian,乌克兰语,11,语源中出现的语言名称（含 & 组合时按语言计次）
+37,语言名称,lang-source-content,Hungarian,Hungarian,匈牙利语,11,语源中出现的语言名称（含 & 组合时按语言计次）
+38,语言名称,lang-source-content,Indonesian,Indonesian,印度尼西亚语,10,语源中出现的语言名称（含 & 组合时按语言计次）
+39,语言名称,lang-source-content,Persian,Persian,波斯语,9,语源中出现的语言名称（含 & 组合时按语言计次）
+40,语言名称,lang-source-content,Finnish,Finnish,芬兰语,9,语源中出现的语言名称（含 & 组合时按语言计次）
+41,语言名称,lang-source-content,Norwegian,Norwegian,挪威语,8,语源中出现的语言名称（含 & 组合时按语言计次）
+42,语言名称,lang-source-content,Afrikaans,Afrikaans,南非荷兰语（阿非利卡语）,8,语源中出现的语言名称（含 & 组合时按语言计次）
+43,语言名称,lang-source-content,Tibetan,Tibetan,藏语,8,语源中出现的语言名称（含 & 组合时按语言计次）
+44,语言名称,lang-source-content,Mongolian,Mongolian,蒙古语,7,语源中出现的语言名称（含 & 组合时按语言计次）
+45,语言名称,lang-source-content,Danish,Danish,丹麦语,7,语源中出现的语言名称（含 & 组合时按语言计次）
+46,语言名称,lang-source-content,Malayalam,Malayalam,马拉雅拉姆语,5,语源中出现的语言名称（含 & 组合时按语言计次）
+47,语言名称,lang-source-content,Czech,Czech,捷克语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+48,语言名称,lang-source-content,Polish,Polish,波兰语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+49,语言名称,lang-source-content,Khmer,Khmer,高棉语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+50,语言名称,lang-source-content,Urdu,Urdu,乌尔都语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+51,语言名称,lang-source-content,Breton,Breton,布列塔尼语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+52,语言名称,lang-source-content,Kurdish,Kurdish,库尔德语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+53,语言名称,lang-source-content,Georgian,Georgian,格鲁吉亚语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+54,语言名称,lang-source-content,Icelandic,Icelandic,冰岛语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+55,语言名称,lang-source-content,Romanian,Romanian,罗马尼亚语,4,语源中出现的语言名称（含 & 组合时按语言计次）
+56,语言名称,lang-source-content,Yiddish,Yiddish,意第绪语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+57,语言名称,lang-source-content,Somali,Somali,索马里语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+58,语言名称,lang-source-content,Amharic,Amharic,阿姆哈拉语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+59,语言名称,lang-source-content,Tamil,Tamil,泰米尔语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+60,语言名称,lang-source-content,Maori,Maori,毛利语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+61,语言名称,lang-source-content,Galician,Galician,加利西亚语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+62,语言名称,lang-source-content,Lithuanian,Lithuanian,立陶宛语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+63,语言名称,lang-source-content,Uzbek,Uzbek,乌兹别克语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+64,语言名称,lang-source-content,Lao,Lao,老挝语,2,语源中出现的语言名称（含 & 组合时按语言计次）
+65,语言名称,lang-source-content,Tagalog,Tagalog,他加禄语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+66,语言名称,lang-source-content,Tahitian,Tahitian,塔希提语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+67,语言名称,lang-source-content,Algonquian,Algonquian,阿尔冈昆语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+68,语言名称,lang-source-content,Burmese,Burmese,缅甸语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+69,语言名称,lang-source-content,Bantu,Bantu,班图语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+70,语言名称,lang-source-content,Filipino,Filipino,菲律宾语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+71,语言名称,lang-source-content,Manchu,Manchu,满语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+72,语言名称,lang-source-content,Slovenian,Slovenian,斯洛文尼亚语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+73,语言名称,lang-source-content,Croatian,Croatian,克罗地亚语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+74,语言名称,lang-source-content,Swahili,Swahili,斯瓦希里语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+75,语言名称,lang-source-content,Estonian,Estonian,爱沙尼亚语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+76,语言名称,lang-source-content,Armenian,Armenian,亚美尼亚语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+77,语言名称,lang-source-content,Mapudungun,Mapudungun,马普切语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+78,语言名称,lang-source-content,Bulgarian,Bulgarian,保加利亚语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+79,语言名称,lang-source-content,Bengali,Bengali,孟加拉语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+80,语言名称,lang-source-content,Kazakh,Kazakh,哈萨克语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+81,语言名称,lang-source-content,Divehi; Dhivehi; Maldivian,Divehi; Dhivehi; Maldivian,迪维希语（马尔代夫语）,1,语源中出现的语言名称（含 & 组合时按语言计次）
+82,语言名称,lang-source-content,Tajik,Tajik,塔吉克语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+83,语言名称,lang-source-content,Albanian,Albanian,阿尔巴尼亚语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+84,语言名称,lang-source-content,Azerbaijani,Azerbaijani,阿塞拜疆语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+85,语言名称,lang-source-content,Turkmen,Turkmen,土库曼语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+86,语言名称,lang-source-content,Malagasy,Malagasy,马尔加什语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+87,语言名称,lang-source-content,"Sotho, Southern","Sotho, Southern",南索托语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+88,语言名称,lang-source-content,Samoan,Samoan,萨摩亚语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+89,语言名称,lang-source-content,Kirghiz; Kyrgyz,Kirghiz; Kyrgyz,吉尔吉斯语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+90,语言名称,lang-source-content,Nepali,Nepali,尼泊尔语,1,语源中出现的语言名称（含 & 组合时按语言计次）
+91,语言名称,lang-source-content,Esperanto,Esperanto,世界语,1,语源中出现的语言名称（含 & 组合时按语言计次）

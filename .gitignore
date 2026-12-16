@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Dictionary resources and generated dictionaries (large / licensed data,
+# kept locally only; see LICENSE.md and tools/assets/ATTRIBUTION.md)
+/jitendex-yomitan-zh-full-review-dedup-20260927/
+/fixed/
+/output/
+*.mdx
+*.mdd
+*.mdd.*
+
+# Working reports, audit output and diagnostic scratch scripts
+/reports/
+
+# Local third-party tooling (pangloss.exe is a GPL-3.0 third-party binary
+# used only for the earlier feasibility test; not part of this repository)
+/third_party/pangloss/
+*.exe
+
+# Local logs / temp files
+*.log
+*.tmp
