@@ -188,33 +188,51 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
 - 校验：26,076 条全部存在；每条含原文、译文与完整 ruby（与源节点 ruby 数一致）；
   MDD `\style.css` 含例句样式。
 
-### 3. Jitendex例句词典（全句音调版）
+### 3. Jitendex例句词典（全句音调版）——NHK 规则调优版
 
 成品：`fixed/Jitendex例句词典（全句音调版）/`（不覆盖基础例句词典；
-`Jitendex例句词典（全句音调版）.mdx` 7.12 MB）。
+`Jitendex例句词典（全句音调版）.mdx` 7.33 MB，`.mdd` 仅样式）。
 
-- 词级原则与主词典音调任务一致（UniDic 单 token 精确 aType 优先，音调词典
-  精确匹配回退）；活用形沿用 Touitsu `web/lib/pitch.js` 的音调核推导逻辑
-  （`tools/pitch_lib.py` 移植，22 句对照测试与 JS 输出完全一致）。
-- **复合词优先合并**：相邻未活用内容词若在音调词典中存在整体词条
-  （如 学生+生活、東京+大学、お+母さん、私+たち、６+月），优先合并为一个音调
-  单位并使用复合词整词音调；共合并 7,520 个单位。
-- 全句 159,622 个音调单位中 156,311（97.93%）有确定音调核（含 1,904 个由音调
-  词典补齐），3,311 个未知单位仅显示读音、不猜测音调核。
-- 渲染：每个单位 `<span class="pu" data-s data-r data-a>`，拍级
-  `<span class="pm l|h|u">`，最高音高点后输出 `<span class="pk">┐</span>`
-  （平板单位标于单位末拍）；结构便于维护/重新生成。
-- CSS 双版本切换：每条例句含 `input.pitch-switch`（默认 checked）+ `label`
+- **引擎与第一权威**：纳入本地 Utaer 项目的确定性规则引擎
+  (`tools/utaer_engine/`，MIT，原项目 WSL `~/Utaer`，规则基于
+  `Utaer-Doc/NHK` 的 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书与
+  UniDic-CWJ 2025.12 的 `aType`/`aConType`/`aModType`)；复合名词/数词+助数词/
+  付属語/活用形/词性用法等按规则书推导，不使用统计或调型推测。Windows 下通过
+  `mecab_compat.py`（fugashi 适配层）复现 WSL MeCab 结果；Utaer 原 279 项自检
+  全部通过（规则未改动，仅加 morph_hook 与适配器；原 `tools/utaer_engine/README.md`）。
+- **读音权威校正（先于音调推导）**：对每个词先按
+  **NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby** 核对读音；
+  支持 NHK/大辞林同词条多读音用 ruby 消歧、复合词跨词条读音校验、
+  连浊/促音变、形容词与动词活用形校验；UniDic 与权威冲突时（如「琴」ごと→こと、
+  「下品」げぼん→げひん、「闇夜」あんや→やみよ、「早急」さっきゅう→そうきゅう）
+  以权威读音覆盖并重算音调。共修正 1,354 个 token（ruby+NHK 973、
+  ruby+大辞林 264、ruby 81、ruby+连浊/促音变 30、NHK+大辞林 一致 6）。
+  全部读音修正记录见 `reports/after_example_tuning/例句读音修正表.csv`。
+- **全句音调标记**：137,332 个音调单位（平板 51,914、单核 81,000、单位内多核
+  4,418——后者多为 NHK 允许的付属語叠加如「でしょう」，全部入审核清单）；
+  645 个标点独立显示；13 个无读音未知文本单位（英文/符号）仅保留原文本。
+- **`┐` 下降线渲染**：每个单位输出
+  `<span class="pu" data-s data-r data-a data-f data-p>`，拍级
+  `<span class="pm l|h|u">`，最高音高点后输出 `<span class="pk">┐</span>`；
+  样式用伪元素把高拍顶部的 2px 横线与 `pk` 顶边、右边竖线连成连续的一横一竖
+  「┐」下降线（字面 ┐ 保留在 DOM 中以 `aria-hidden` 隐藏，保证可访问/可检索），
+  支持单位内多个下降核（逐一标注）。
+- **CSS 双版本切换**：每条例句含 `input.pitch-switch`（默认 checked）+ `label`
   开关，`:not(:checked) ~ .pitch-body { display:none }` 控制有/无音调；
   另支持外层 `pitch-off` class。样式打入 `\style.css` 与 `style.css`。
-- 统计：`reports/example_pitch_stats.md`（不入库）。
+- **审核清单**（不入库，本地生成）：`reports/after_example_tuning/例句音调审核清单.md`
+  与 `.csv`（7,026 条单位，分类：单位内多核 4,418、规则口径待核（用户确认/未载）
+  2,166、读音/调型修正待复核 447、未知词/语种倾向兜底 22、词典调型不一致 12）。
+  完整统计与读音修正示例见 `reports/example_pitch_stats.md`。
 
 ### 4. 数据来源与许可
 
 - JmdictFurigana 2.3.1+2026-11-25（CC BY-SA，Jitendex 原有署名已包含）。
 - UniDic（unidic-cwj-202512，NINJAL，GPL/LGPL/BSD）仅本地读取。
-- NHK 日本語発音アクセント新辞典 / デジタル大辞泉 仅作本机只读回退核对，
-  不分发原文与资源；成品只包含派生音调核数值。
+- **Utaer**（MIT，© 2026 RainyBread）规则引擎核心已纳入 `tools/utaer_engine/`
+  并保留 `LICENSE`；其参考的 `Utaer-Doc/NHK` 规则书文本不随仓库分发。
+- NHK 日本語発音アクセント新辞典 / 大辞林 / デジタル大辞泉 仅作本机只读核对，
+  不分发原文与资源；成品只包含派生音调/读音信息。
 
 ### 5. 复现命令
 
@@ -243,11 +261,17 @@ python -X utf8 tools\build_example_dict.py --source jitendex-yomitan-zh-full-rev
   --out-dir "fixed\Jitendex例句词典" --title "Jitendex例句词典" ^
   --style tools\assets\style.css --attribution tools\assets\EXAMPLE_ATTRIBUTION.md --overwrite
 
-:: 4) 例句词典（全句音调版）
+:: 4) 例句词典（全句音调版·NHK 规则调优）
 python -X utf8 tools\build_example_pitch_dict.py --source jitendex-yomitan-zh-full-review-dedup-20260927 ^
   --out-dir "fixed\Jitendex例句词典（全句音调版）" --title "Jitendex例句词典（全句音调版）" ^
   --style tools\assets\style.css --attribution tools\assets\EXAMPLE_ATTRIBUTION.md ^
   --accent-db reports\accent_db.pkl ^
+  --daijirin "E:\MyStorage\JapaneseDicts\MyDicts\5-日日\大辞林4\大辞林4.mdx" ^
+  --daijirin-cache reports\daijirin_readings.pkl ^
   --unidic "E:\MyStorage\JapaneseDicts\unidic-cwj-202512" --mecabrc "E:\MyStorage\JapaneseDicts\Touitsu\data\mecabrc" ^
-  --stats-out reports\example_pitch_stats.md --overwrite
+  --stats-out reports\example_pitch_stats.md ^
+  --audit-md reports\after_example_tuning\例句音调审核清单.md ^
+  --audit-csv reports\after_example_tuning\例句音调审核清单.csv ^
+  --reading-fixes-csv reports\after_example_tuning\例句读音修正表.csv ^
+  --overwrite
 ```

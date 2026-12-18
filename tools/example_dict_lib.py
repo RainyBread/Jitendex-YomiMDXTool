@@ -296,6 +296,7 @@ PITCH_EXTRA_CSS = """
 
 .pitch-line .pu {
     display: inline-block;
+    line-height: 1.45em;
     margin-right: 0.12em;
     padding: 0 0.05em;
     white-space: nowrap;
@@ -306,23 +307,72 @@ PITCH_EXTRA_CSS = """
     margin-right: 0.02em;
 }
 
+.pitch-line .pu.p-unknown {
+    border-bottom: 1px dotted #aaaaaa;
+    color: #777777;
+    margin-right: 0.08em;
+}
+
 .pitch-line .pm {
     display: inline-block;
+    line-height: 1.45em;
+    position: relative;
+    vertical-align: top;
 }
 
 .pitch-line .pm.h {
-    border-top: 2px solid #0b57d0;
     color: #0b57d0;
+}
+
+.pitch-line .pm.h::before {
+    background-color: #0b57d0;
+    content: "";
+    height: 2px;
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: 0;
 }
 
 .pitch-line .pm.l {
     color: #333333;
 }
 
+/* ┐ drop corner: drawn as a continuous top border (joined to the horizontal
+   high-pitch line of the preceding morae) plus a vertical right border,
+   forming one horizontal + vertical pitch-drop line.  The glyph itself is
+   kept in the DOM for text access but hidden visually. */
 .pitch-line .pk {
-    color: #c62828;
-    font-weight: bold;
-    margin-left: -0.05em;
+    color: transparent;
+    display: inline-block;
+    font-size: inherit;
+    height: 1.05em;
+    line-height: 0;
+    overflow: hidden;
+    position: relative;
+    text-indent: -9999px;
+    vertical-align: top;
+    width: 0.34em;
+}
+
+.pitch-line .pk::before {
+    background-color: #0b57d0;
+    content: "";
+    height: 2px;
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: 0;
+}
+
+.pitch-line .pk::after {
+    background-color: #0b57d0;
+    content: "";
+    height: 100%;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 2px;
 }
 """
 

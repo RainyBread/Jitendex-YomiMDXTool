@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Build the full-sentence pitch-accent edition of the Jitendex example
+"""Build the tuned full-sentence pitch-accent edition of the Jitendex example
 dictionary (does not overwrite the plain example dictionary).
 
-Each entry keeps the plain edition's original example box, ruby, translation
-and meta, and adds a structured full-sentence pitch layer with a CSS
-checkbox toggle ("有/无音调").
+Engine: vendored Utaer engine (NHK 日本語発音アクセント新辞典 rulebooks,
+UniDic-CWJ 2025.12), plus authoritative reading correction
+(NHK accent dictionary > 大辞林 > Jitendex example ruby) before rule
+application.  The pitch layer renders each accent unit with a horizontal
+high-pitch line joined to a CSS-drawn ┐ drop corner, supports multiple nuclei
+inside one unit, and keeps the pure-CSS "有/无音调" checkbox toggle.
+
+Audit list (uncertain units) is written outside the repository (reports/):
+  --audit-md reports/after_example_tuning/例句音调审核清单.md
+  --audit-csv reports/after_example_tuning/例句音调审核清单.csv
+  --reading-fixes-csv reports/after_example_tuning/例句读音修正表.csv
 
 Usage:
   python tools/build_example_pitch_dict.py \
@@ -15,11 +23,17 @@ Usage:
       --style tools/assets/style.css \
       --attribution tools/assets/EXAMPLE_ATTRIBUTION.md \
       --accent-db reports/accent_db.pkl \
+      --daijirin "E:/MyStorage/JapaneseDicts/MyDicts/5-日日/大辞林4/大辞林4.mdx" \
       --unidic ../unidic-cwj-202512 --mecabrc ../Touitsu/data/mecabrc \
-      --stats-out reports/example_pitch_stats.md --overwrite
+      --stats-out reports/example_pitch_stats.md \
+      --audit-md reports/after_example_tuning/例句音调审核清单.md \
+      --audit-csv reports/after_example_tuning/例句音调审核清单.csv \
+      --reading-fixes-csv reports/after_example_tuning/例句读音修正表.csv \
+      --overwrite
 """
 import argparse
 import collections
+import csv
 import html
 import os
 import sys
@@ -30,9 +44,12 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import example_dict_lib as L  # noqa: E402
-import pitch_sentence as PS  # noqa: E402
 import yomitan2mdx as y2m  # noqa: E402
-from accent_core import AccentEngine  # noqa: E402
+from example_pitch_engine import (  # noqa: E402
+    ExamplePitchEngine, analyze_units_for_render, render_pitch_panel,
+)
+from example_pitch_audit import audit_sentence  # noqa: E402
+from reading_authority import extract_ruby_spans  # noqa: E402
 
 ABOUT_KEY = "Jitendex例句词典（全句音调版） 版权与署名"
 
@@ -52,6 +69,92 @@ def render_entry(ex, panel_html):
             + "</div>")
 
 
+def write_audit(path_md, path_csv, rows, stats):
+    if path_csv:
+        os.makedirs(os.path.dirname(os.path.abspath(path_csv)), exist_ok=True)
+        cols = ["类型", "Tatoeba", "例句", "词/单位", "读音", "当前音调",
+                "最高点位置", "H/L模式", "来源规则", "疑点说明", "UniDic/词形参考"]
+        with open(path_csv, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+            w.writeheader()
+            for r in rows:
+                w.writerow(r)
+    if path_md:
+        os.makedirs(os.path.dirname(os.path.abspath(path_md)), exist_ok=True)
+        by_cat = collections.OrderedDict()
+        for r in rows:
+            for cat in r["类型"].split("；"):
+                by_cat.setdefault(cat, []).append(r)
+        lines = []
+        lines.append("# 例句词典（全句音调版）音调审核清单\n")
+        lines.append("本清单仅收录自动判定存在疑点的例句音调单位，供人工复核；完整明细见同目录 CSV。")
+        lines.append("")
+        lines.append("- 例句总数：%d" % stats["sentences"])
+        lines.append("- 审核条目（单位）：%d" % len(rows))
+        lines.append("- 疑点分类计数（同一单位可属多类）：")
+        for cat, rs in sorted(by_cat.items(), key=lambda kv: -len(kv[1])):
+            lines.append("  - %s：%d" % (cat, len(rs)))
+        lines.append("")
+        lines.append("## 审核依据与说明\n")
+        lines.append("- 读音权威顺序：NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby；")
+        lines.append("  仅当 NHK/大辞林未命中或支持 ruby 时采用 ruby 读音；UniDic 读音与权威冲突时以权威为准。")
+        lines.append("- 音调规则：以 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书（Utaer-Doc/NHK）"
+                     "与 UniDic-CWJ 2025.12 原始数据为第一权威；Utaer 规则引擎的确定性推导。")
+        lines.append("- 审核分类含义：")
+        lines.append("  - **未知词/语种倾向兜底**：词条未收录或仅按 NHK 語種傾向/默认平板兜底，非词典直取。")
+        lines.append("  - **读音/调型修正待复核**：读音按 ruby/连浊/促音变或词典改写，且缺少独立调型确认或多调型候选取首。")
+        lines.append("  - **单位内多核**：同一アクセント単位内有多个下降核（NHK 允许部分付属語叠加，但需复核）。")
+        lines.append("  - **规则口径待核（用户确认/未载）**：所依据规则为项目用户确认口径或规则书未载/惯例。")
+        lines.append("  - **词典调型不一致**：Utaer/UniDic 给出的单词调型与 NHK/大辞林 同词条调型不一致。")
+        lines.append("")
+        for cat, rs in sorted(by_cat.items(), key=lambda kv: -len(kv[1])):
+            lines.append("## %s（%d 条，示前 60 条）\n" % (cat, len(rs)))
+            lines.append("| Tatoeba | 例句 | 词/单位 | 读音 | 当前音调 | 来源规则 | 疑点说明 |")
+            lines.append("|---|---|---|---|---|---|---|")
+            for r in rs[:60]:
+                lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+                    r["Tatoeba"],
+                    (r["例句"] or "").replace("|", "\\|"),
+                    (r["词/单位"] or "").replace("|", "\\|"),
+                    (r["读音"] or "").replace("|", "\\|"),
+                    (r["当前音调"] or "").replace("|", "\\|"),
+                    (r["来源规则"] or "").replace("|", "\\|"),
+                    (r["疑点说明"] or "").replace("|", "\\|"),
+                ))
+            lines.append("")
+        with open(path_md, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines) + "\n")
+
+
+def write_reading_fixes_csv(path, analysis_list):
+    if not path:
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    cols = ["Tatoeba", "例句", "词", "词性", "原读音", "原发音", "新读音", "新发音",
+            "原UniDic调型", "新调型", "来源", "标记", "说明", "NHK候选", "大辞林候选", "例句ruby"]
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(cols)
+        for ex, an in analysis_list:
+            for t in an["tokens"]:
+                rf = t.get("reading_fix")
+                if not rf:
+                    continue
+                w.writerow([
+                    ex.get("sid") or "", ex.get("ja_plain") or "",
+                    rf.get("surface") or "", rf.get("pos") or "",
+                    rf.get("old_reading") or "", rf.get("old_pron") or "",
+                    rf.get("new_reading") or "", rf.get("new_pron") or "",
+                    t.get("accent_raw") or "", rf.get("new_accent_raw") or "",
+                    rf.get("source") or "", ",".join(rf.get("flags") or []),
+                    rf.get("detail") or "",
+                    "/".join(rf.get("nhk_reads") or []) + (
+                        (" | " + "/".join(rf.get("nhk_prons") or [])) if rf.get("nhk_prons") else ""),
+                    "/".join(rf.get("dai_reads") or []),
+                    "/".join(rf.get("ruby") or []),
+                ])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--source", required=True)
@@ -60,9 +163,14 @@ def main(argv=None):
     ap.add_argument("--style", required=True)
     ap.add_argument("--attribution", required=True)
     ap.add_argument("--accent-db", required=True)
+    ap.add_argument("--daijirin", default="", help="大辞林 MDX path (local read-only)")
+    ap.add_argument("--daijirin-cache", default="")
     ap.add_argument("--unidic", required=True)
     ap.add_argument("--mecabrc", required=True)
     ap.add_argument("--stats-out", default="")
+    ap.add_argument("--audit-md", default="")
+    ap.add_argument("--audit-csv", default="")
+    ap.add_argument("--reading-fixes-csv", default="")
     ap.add_argument("--overwrite", action="store_true")
     args = ap.parse_args(argv)
     t0 = time.time()
@@ -71,56 +179,78 @@ def main(argv=None):
         print("ERROR: output directory exists and is not empty: %s" % out_dir, file=sys.stderr)
         return 2
     os.makedirs(out_dir, exist_ok=True)
-    engine = AccentEngine(args.accent_db, args.unidic, args.mecabrc)
+    engine = ExamplePitchEngine(
+        args.accent_db, args.unidic, args.mecabrc,
+        daijirin_mdx=args.daijirin or None,
+        daijirin_cache=args.daijirin_cache or None)
     print("engine ready %.1fs" % (time.time() - t0), flush=True)
     examples = L.load_unique_examples(os.path.abspath(args.source))
     print("unique examples: %d (%.1fs)" % (len(examples), time.time() - t0), flush=True)
 
     stats = collections.Counter()
-    unknown_samples = []
-    compound_samples = []
+    corrections_count = collections.Counter()
+    flag_count = collections.Counter()
+    audit_rows = []
+    analysis_list = []
     records = {}
+    ruby_text_mismatch = 0
     for idx, ex in enumerate(examples):
-        units = PS.analyze_sentence(engine, ex["ja_plain"])
+        plain, spans = extract_ruby_spans(ex["a"])
+        if plain != ex["ja_plain"]:
+            ruby_text_mismatch += 1
+            spans = []
+        an = engine.analyze(ex["ja_plain"], spans)
+        analysis_list.append((ex, an))
         uid = "pt" + ex["sid"] if ex["sid"].isdigit() else "ptx%d" % idx
-        panel = PS.render_pitch_panel(units, uid)
+        panel = render_pitch_panel(an, uid)
         records[ex["key"]] = render_entry(ex, panel)
-        has_unknown = False
-        for u in units:
-            if u["kind"] != "pitch":
-                stats["units_punct_conn"] += 1
-                continue
-            stats["units_pitch"] += 1
-            if u["accent"] is None:
-                stats["units_unknown"] += 1
-                has_unknown = True
-                if len(unknown_samples) < 80:
-                    unknown_samples.append((ex["sid"], ex["ja_plain"], u["surface"], u["reading"]))
-            else:
-                stats["units_known"] += 1
-            if u.get("compound"):
-                stats["units_compound"] += 1
-                if len(compound_samples) < 40:
-                    compound_samples.append((ex["sid"], u["surface"], u["reading"], u["accent"], u["sources"]))
-            if any(str(s).startswith("dict:") for s in (u.get("sources") or [])):
-                stats["units_dict_filled"] += 1
         stats["sentences"] += 1
-        if has_unknown:
-            stats["sentences_with_unknown"] += 1
+        groups = analyze_units_for_render(an)
+        for g in groups:
+            if g["kind"] == "unit":
+                stats["units_pitch"] += 1
+                if len(g.get("falls") or []) == 0:
+                    stats["units_heiban"] += 1
+                elif len(g.get("falls") or []) > 1:
+                    stats["units_multi_nucleus"] += 1
+                else:
+                    stats["units_single_nucleus"] += 1
+                for it in g["items"]:
+                    if it["kind"] == "pitch":
+                        t = it["token"]
+                        if t.get("is_unknown") or "词典未收录" in (t.get("notes") or []):
+                            stats["tokens_unknown"] += 1
+            elif g["kind"] == "unknown":
+                stats["units_unknown_text"] += 1
+            else:
+                for it in g["items"]:
+                    if it["kind"] == "punct":
+                        stats["puncts"] += 1
+                    elif it["kind"] == "unknown":
+                        stats["units_unknown_text"] += 1
+        for t in an["tokens"]:
+            if t.get("reading_fix"):
+                rf = t["reading_fix"]
+                corrections_count[rf.get("source") or "?"] += 1
+                for fl in rf.get("flags") or []:
+                    flag_count[fl] += 1
+        audit_rows.extend(audit_sentence(engine, ex, an))
         if (idx + 1) % 5000 == 0:
-            print("  analyzed %d/%d (%.1fs)" % (idx + 1, len(examples), time.time() - t0), flush=True)
+            print("  analyzed %d/%d (%.1fs); audit rows %d" % (
+                idx + 1, len(examples), time.time() - t0, len(audit_rows)), flush=True)
 
     with open(args.attribution, encoding="utf-8") as f:
         about_md = f.read()
     about_md += (
         "\n\n## 全句音调版补充说明（本次更新）\n\n"
-        "- 例句词条额外包含“全句音调”层：以 UniDic（`unidic-cwj-202512`，NINJAL，"
-        "GPL/LGPL/BSD 三许可）分词与 `aType` 为依据，并参考 Touitsu 的音调核（含活用形）"
-        "推导逻辑；UniDic 未给出音调的词，回退检索 NHK 日本語発音アクセント新辞典 / "
-        "デジタル大辞泉 的同词条音调；相邻内容词若可组成音调词典收录的复合词，则优先按"
-        "复合词整体标注。\n"
-        "- 音调层以结构化 HTML（音调单位 / 拍级 `span` 与 `data-*` 属性）生成，最高音高点"
-        "以“┐”标示；样式表提供纯 CSS 开关切换“有/无音调”。\n")
+        "- 例句词条额外包含“全句音调”层：以 UniDic-CWJ 2025.12（NINJAL，GPL/LGPL/BSD）"
+        "的分词与 `aType`/`aConType`/`aModType` 为依据，音调核推导采用 Utaer 项目的确定性规则引擎"
+        "（MIT License，参考 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书）；不采用统计/机器学习推测。\n"
+        "- 读音先经权威顺序修正：NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby；"
+        "UniDic 读音与权威词典不符时（如「琴」ごと→こと），以权威读音覆盖后重新推导音调。\n"
+        "- 音调层以结构化 HTML（音调单位 / 拍级 `span` 与 `data-*` 属性）生成；最高音高点"
+        "以 CSS 绘制的“┐”下降线与前接高拍横线连成一体；样式表提供纯 CSS 开关切换“有/无音调”。\n"
+        "- 不确定条目的音调审核清单另行生成，不包含在本词典包内。\n")
     about_md += ("\n- 例句总数：%d 条\n- 转换构建时间：%s\n" % (len(examples), time.strftime("%Y-%m-%d")))
     if ABOUT_KEY in records:
         raise RuntimeError("about key collides with an example key")
@@ -132,11 +262,12 @@ def main(argv=None):
     css = L.write_style_with_extra(args.style, L.EXAMPLE_EXTRA_CSS + L.PITCH_EXTRA_CSS, out_dir, title)
     description = (
         "Jitendex 例句词典（全句音调版）：与 Jitendex例句词典 相同的 %d 条例句，"
-        "每条追加基于 UniDic 与 Touitsu 音调核逻辑的全句音调标记（最高音高点以 ┐ 标示，"
-        "复合词优先整体标注），并通过 CSS 提供“有/无音调”切换。\n\n"
+        "每条追加基于 UniDic 2025.12 与 NHK 音调规则书（Utaer 规则引擎）的全句音调标记；"
+        "读音经 NHK 发音词典/大辞林/原例句 ruby 权威校正；最高点以与横线连体的 ┐ 下降线标示，"
+        "并通过 CSS 提供“有/无音调”切换。\n\n"
         "Original Jitendex by Stephen Kraus (CC BY-SA 4.0). "
         "Example sentences provided by Tatoeba (CC BY 2.0 FR). "
-        "Pitch data: UniDic (NINJAL, BSD) / NHK 日本語発音アクセント新辞典 / デジタル大辞泉 (local reference).\n"
+        "Pitch data: UniDic (NINJAL, BSD) / Utaer engine (MIT) / NHK 日本語発音アクセント新辞典 / 大辞林 (local reference).\n"
         "完整署名与许可见随附 ATTRIBUTION.md 及词典内“%s”词条。" % (len(examples), ABOUT_KEY))
     mdd_path = os.path.join(out_dir, safe + ".mdd")
     y2m.write_mdd(mdd_path, [("\\style.css", css)], title=title, description="resources")
@@ -145,30 +276,58 @@ def main(argv=None):
     print("wrote %s (%d bytes) and %s (%d bytes) in %.1fs" % (
         mdx_path, os.path.getsize(mdx_path), mdd_path, os.path.getsize(mdd_path), time.time() - t0))
     print("stats:", dict(stats), flush=True)
+    print("reading corrections:", dict(corrections_count), flush=True)
+    print("reading flags:", dict(flag_count), flush=True)
+    write_audit(args.audit_md, args.audit_csv, audit_rows, stats)
+    write_reading_fixes_csv(args.reading_fixes_csv, analysis_list)
     if args.stats_out:
         os.makedirs(os.path.dirname(os.path.abspath(args.stats_out)), exist_ok=True)
         lines = []
-        lines.append("# 例句词典全句音调版 生成统计\n")
+        lines.append("# 例句词典全句音调版 生成统计（NHK 规则调优版）\n")
         lines.append("- 例句数：%d" % stats["sentences"])
-        lines.append("- 音调单位（内容词+附属词）：%d，其中已知音调 %d，未知 %d（%.2f%% 已知）" % (
-            stats["units_pitch"], stats["units_known"], stats["units_unknown"],
-            (100.0 * stats["units_known"] / stats["units_pitch"]) if stats["units_pitch"] else 0))
-        lines.append("- 复合词合并单位：%d" % stats["units_compound"])
-        lines.append("- 由音调词典补齐音调的单位：%d" % stats["units_dict_filled"])
-        lines.append("- 含未知音调单位的例句：%d" % stats["sentences_with_unknown"])
-        lines.append("\n## 复合词合并示例（前 40 条）\n")
-        lines.append("| Tatoeba | 复合词 | 读音 | 音调 | 来源 |")
-        lines.append("|---|---|---|---|---|")
-        for sid, surf, rd, acc, srcs in compound_samples:
-            lines.append("| %s | %s | %s | %s | %s |" % (sid, surf, rd, acc, "；".join(str(s) for s in srcs)))
-        lines.append("\n## 未知音调单位示例（前 80 条）\n")
-        lines.append("| Tatoeba | 例句 | 词 | 读音 |")
-        lines.append("|---|---|---|---|")
-        for sid, sent, surf, rd in unknown_samples:
-            lines.append("| %s | %s | %s | %s |" % (sid, sent.replace("|", "\\|"), surf, rd))
+        lines.append("- 音调单位：%d（平板 %d，单核 %d，单位内多核 %d）" % (
+            stats["units_pitch"], stats["units_heiban"],
+            stats["units_single_nucleus"], stats["units_multi_nucleus"]))
+        lines.append("- 标点：%d；未知文本单位：%d" % (
+            stats["puncts"], stats["units_unknown_text"]))
+        lines.append("- 未收录词 token：%d" % stats["tokens_unknown"])
+        lines.append("- ruby 文本与例句纯文本不一致的例句（已忽略 ruby 对齐）：%d" % ruby_text_mismatch)
+        lines.append("- 读音修正 token：%d" % sum(corrections_count.values()))
+        for k, v in corrections_count.most_common():
+            lines.append("  - 来源 %s：%d" % (k, v))
+        for k, v in flag_count.most_common():
+            lines.append("  - 标记 %s：%d" % (k, v))
+        lines.append("- 审核条目：%d" % len(audit_rows))
+        cat_counts = collections.Counter()
+        for r in audit_rows:
+            for c in r["类型"].split("；"):
+                cat_counts[c] += 1
+        for k, v in cat_counts.most_common():
+            lines.append("  - %s：%d" % (k, v))
+        lines.append("\n## 读音修正示例（前 50 条）\n")
+        lines.append("| Tatoeba | 例句 | 词 | 原发音 | 新读音 | 来源 | 标记 |")
+        lines.append("|---|---|---|---|---|---|---|")
+        shown = 0
+        for ex, an in analysis_list:
+            for t in an["tokens"]:
+                rf = t.get("reading_fix")
+                if not rf:
+                    continue
+                lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+                    ex["sid"], ex["ja_plain"].replace("|", "\\|"),
+                    rf.get("surface"), rf.get("old_pron") or rf.get("old_reading"),
+                    rf.get("new_reading"), rf.get("source"),
+                    ",".join(rf.get("flags") or [])))
+                shown += 1
+                if shown >= 50:
+                    break
+            if shown >= 50:
+                break
         with open(args.stats_out, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
         print("stats -> %s" % args.stats_out)
+    if args.audit_md or args.audit_csv:
+        print("audit -> %s / %s (%d rows)" % (args.audit_md, args.audit_csv, len(audit_rows)))
     return 0
 
 

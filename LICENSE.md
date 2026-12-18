@@ -51,11 +51,16 @@
   来自国立国語研究所（NINJAL）的 UniDic，按 GPL / LGPL / BSD 三许可发布，
   https://clrd.ninjal.ac.jp/unidic/ 。词典数据不随本仓库分发，脚本通过
   `--unidic` 指向本机目录。
-- **NHK 日本語発音アクセント新辞典 / デジタル大辞泉**：仅作为本地用户词典，
-  在 UniDic 未完全匹配时回退核对音调核数值（只读取、不修改、不分发原文或资源）。
-- **Touitsu**：全句音调核（含活用形）推导逻辑参考本地 Touitsu 项目
-  `web/lib/pitch.js`，并在 `tools/pitch_lib.py` 中以 Python 重新实现（本仓库
-  不包含 Touitsu 代码或词典数据）。
+- **NHK 日本語発音アクセント新辞典 / 大辞林 / デジタル大辞泉**：仅作为本地用户
+  词典，在 UniDic 未完全匹配或读音校准时只读核对（不修改、不分发原文或资源）；
+  例句读音权威顺序为 NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby。
+- **Utaer**：本地 Utaer 项目（WSL `~/Utaer`，MIT License，© 2026 RainyBread）的
+  确定性音调规则引擎（依 `Utaer-Doc/NHK` 的 NHK 日本語発音アクセント新辞典
+  Ⅰ/Ⅱ/Ⅲ 规则书与 UniDic 2025.12）已摘录纳入 `tools/utaer_engine/`，并保留
+  原 `LICENSE` 与改动说明（`README.md`）；`Utaer-Doc/NHK` 规则书文本不随仓库分发。
+- **Touitsu**：旧版全句音调核逻辑参考本地 Touitsu 项目 `web/lib/pitch.js`，
+  其 Python 移植（`tools/pitch_lib.py`、`tools/pitch_sentence.py`）保留备查；
+  调优后的例句音调版已改用 `tools/utaer_engine/` 规则引擎。
 - **HanaMinA / 花園フォント**：罕见字字形 SVG 来自 Hanazono Font / HanaMinA
   （GlyphWiki Project），双重许可：Hanazono Font License 与 SIL Open Font
   License 1.1；全文见 [`licenses/HanaMinA-LICENSE.txt`](licenses/HanaMinA-LICENSE.txt)。
@@ -78,7 +83,9 @@
 `audit_broken_links.py`、`extract_capsules.py`、`build_capsule_translation.py`、
 `build_english_table.py`，以及音调/例句相关的 `accent_sources.py`、
 `accent_core.py`、`furigana_split.py`、`update_mdx_accent.py`、`pitch_lib.py`、
-`pitch_sentence.py`、`example_dict_lib.py`、`build_example_dict.py`、
-`build_example_pitch_dict.py`）为本项目编写的转换与校验代码；`tools/data/` 下为
+`pitch_sentence.py`、`reading_authority.py`、`example_pitch_engine.py`、
+`example_pitch_audit.py`、`example_dict_lib.py`、`build_example_dict.py`、
+`build_example_pitch_dict.py`）为本项目编写的转换与校验代码；`tools/utaer_engine/`
+为本地 Utaer 项目的 MIT 许可代码摘录（保留其 LICENSE/README）；`tools/data/` 下为
 经审核的胶囊/提示与界面标记中文翻译表（转换器的输入数据）；`tools/assets/`
 下为样式与署名模板。

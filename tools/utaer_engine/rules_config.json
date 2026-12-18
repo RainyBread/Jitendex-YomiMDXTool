@@ -1,0 +1,50 @@
+{
+  "rule_overrides": {},
+  "custom_rules_dir": "stage2_rules/custom",
+  "dictionary": {
+    "default": "unidic-2025.12",
+    "strict_field_count": true,
+    "profiles": {
+      "tdmelodic-2.1.2": {"dir": "tdmelodic"},
+      "unidic-2025.12": {"dir": "/home/rainybread/Utaer/functions/unidic/unidic-latest"}
+    }
+  },
+  "word_splits": {
+    "この道": ["この", "道"]
+  },
+  "word_merges": {
+    "TVアニメ": {"reading": "テレビアニメ", "pron": "テレビアニメ", "pos": "名詞-普通名詞-一般", "accent_raw": "4"},
+    "猫猫": {"reading": "マオマオ", "pron": "マオマオ", "pos": "名詞-固有名詞-一般", "accent_raw": "0"}
+  },
+  "homograph_overrides": {
+    "盛る": {"accent_raw": "0"},
+    "日本": {"reading": "ニホン", "pron": "ニホン", "accent_raw": "2"},
+    "きっと": {"accent_raw": "0"},
+    "少女": {"reading": "ショージョ", "pron": "ショージョ", "accent_raw": "1"},
+    "第": {"accent_raw": "1"},
+    "描か": {"accent_raw": "3"},
+    "最初": {"pos": "名詞-普通名詞-一般", "accent_raw": "0"},
+    "道": {"reading": "ミチ", "pron": "ミチ", "accent_raw": "0"},
+    "もう": {"accent_raw": "1"},
+    "壬": {"reading": "ジン", "pron": "ジン", "accent_raw": "1"}
+  },
+  "resegment": {"enabled": true},
+  "nucleus_legality": {"avoid_devoiced": false},
+  "compound": {
+    "nhk_flat_exceptions_priority": true,
+    "head_type_elements": {
+      "主義": {"kana": "シュギ", "moras": 2},
+      "価値": {"kana": "カチ", "moras": 2},
+      "都市": {"kana": "トシ", "moras": 2}
+    }
+  },
+  "lexical": {
+    "phrase_overrides": {
+      "しょうがない": {"しょう": 0},
+      "ですので": {"です": 1, "の": 0, "で": 0}
+    }
+  },
+  "numeral": {"enabled": true},
+  "compound_verb": {"enabled": true},
+  "no_compound": {"enabled": true}
+}
