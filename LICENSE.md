@@ -22,9 +22,13 @@
   - Jitendex includes material from several copyrighted sources in compliance
     with the terms and conditions of those projects.
 - **转换成品（`fixed/` 下的 MDX/MDD 等）** 是对上述词典包的格式转换产物，
-  沿用 **CC BY-SA 4.0**；成品目录内附 `ATTRIBUTION.md`（完整署名与改动说明）、
-  `HanaMinA-LICENSE.txt`，并在 MDX 头部 `Description` 与词典内
-  “Jitendex-ZH 版权与署名”词条中写入完整署名。
+  沿用 **CC BY-SA 4.0**；包括基础 MDX、音调标注与振假名拆分版 MDX，以及
+  `Jitendex例句词典`（及其全句音调版）。成品目录内附 `ATTRIBUTION.md`
+  （完整署名与改动说明）、`HanaMinA-LICENSE.txt`，并在 MDX 头部 `Description`
+  与词典内版权词条中写入完整署名。
+- **音调标注与全句音调数据**：由本项目脚本基于本地 UniDic 及音调词典的
+  单条音调核数值核对生成，仅为派生数值与读音对齐信息；音调词典原件不随本仓库
+  或成品分发。
 - **`tools/assets/style.css`** 改编自 Jitendex 的 `styles.css`
   （Copyright (C) 2025 Stephen Kraus，CC BY-SA 4.0），为跨阅读器兼容去除了
   CSS 嵌套、自定义属性与 `color-mix()`，同样以 CC BY-SA 4.0 提供；文件头保留
@@ -40,6 +44,18 @@
   许可是 CC BY 2.0 FR，https://creativecommons.org/licenses/by/2.0/fr/ 。
 - **Kanji alive**：例句发音音频由 Kanji alive 项目提供，CC BY 4.0。
 - **JmdictFurigana**：词头注音位置信息来自 JmdictFurigana 项目，CC BY-SA。
+  版本 2.3.1+2026-11-25（`third_party/JmdictFurigana/JmdictFurigana.json`，
+  本地数据已由 `.gitignore` 排除，可从
+  https://github.com/Doublevil/JmdictFurigana/releases 获取）。
+- **UniDic（unidic-cwj-202512）**：词头音调 `aType` 与例句分词/读音
+  来自国立国語研究所（NINJAL）的 UniDic，按 GPL / LGPL / BSD 三许可发布，
+  https://clrd.ninjal.ac.jp/unidic/ 。词典数据不随本仓库分发，脚本通过
+  `--unidic` 指向本机目录。
+- **NHK 日本語発音アクセント新辞典 / デジタル大辞泉**：仅作为本地用户词典，
+  在 UniDic 未完全匹配时回退核对音调核数值（只读取、不修改、不分发原文或资源）。
+- **Touitsu**：全句音调核（含活用形）推导逻辑参考本地 Touitsu 项目
+  `web/lib/pitch.js`，并在 `tools/pitch_lib.py` 中以 Python 重新实现（本仓库
+  不包含 Touitsu 代码或词典数据）。
 - **HanaMinA / 花園フォント**：罕见字字形 SVG 来自 Hanazono Font / HanaMinA
   （GlyphWiki Project），双重许可：Hanazono Font License 与 SIL Open Font
   License 1.1；全文见 [`licenses/HanaMinA-LICENSE.txt`](licenses/HanaMinA-LICENSE.txt)。
@@ -53,9 +69,16 @@
 - **转换规则参考**：跨阅读器 `entry://` 链接规则与 MDX 审计约定参考本地
   `_fixtools`（外部工具，不随本仓库分发）。
 
+- **构建依赖（音调/例句）**：`fugashi`（MIT，https://github.com/polm/fugashi ），
+  运行音调核对与例句分词时使用，不随本仓库分发。
+
 ## 3. 转换工具代码
 
 `tools/` 下的 Python 脚本（`yomitan2mdx.py`、`verify_conversion.py`、
 `audit_broken_links.py`、`extract_capsules.py`、`build_capsule_translation.py`、
-`build_english_table.py`）为本项目编写的转换与校验代码；`tools/data/` 下为经审核
-的胶囊/提示与界面标记中文翻译表（转换器的输入数据）。
+`build_english_table.py`，以及音调/例句相关的 `accent_sources.py`、
+`accent_core.py`、`furigana_split.py`、`update_mdx_accent.py`、`pitch_lib.py`、
+`pitch_sentence.py`、`example_dict_lib.py`、`build_example_dict.py`、
+`build_example_pitch_dict.py`）为本项目编写的转换与校验代码；`tools/data/` 下为
+经审核的胶囊/提示与界面标记中文翻译表（转换器的输入数据）；`tools/assets/`
+下为样式与署名模板。

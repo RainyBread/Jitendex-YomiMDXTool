@@ -10,9 +10,18 @@
 ## 成品（本地生成，不入库）
 
 - `fixed/Jitendex.org [2026-08-11] 中文版 全库校订去重版/`
-  - `.mdx`（51.9 MB，572,514 条记录）
-  - `.mdd`（4.9 MB，250 个资源：样式 + 249 个媒体文件）
-  - `style.css`、`<词典名>.css`、`ATTRIBUTION.md`、`HanaMinA-LICENSE.txt`
+  - 基础版：`.mdx`（51.9 MB，572,514 条记录）、`.mdd`（4.9 MB，250 个资源）
+- `fixed/Jitendex.org [2026-08-11] 中文版 全库校订去重版（音调版）/`
+  - 在基础版上优化词头振假名拆分（按 JmdictFurigana 及对齐规则），
+    并为词头追加音调核序号（⓪/①/②/③…）；所有词头均走过一遍追加流程。
+  - 音调审核明细（仅收录有疑点词条）本地生成于
+    `reports/after_accent/音调审核明细.md` 与 `.csv`（不入库）。
+- `fixed/Jitendex例句词典/`
+  - 从源词典抽取全部 26,076 条唯一例句（按 Tatoeba 编号去重），每条例句独立成条，
+    保留原 Jitendex 样式、逐字 ruby、关键词高亮与中文译文。
+- `fixed/Jitendex例句词典（全句音调版）/`
+  - 例句词典的全量音调版（不覆盖上一步）：全句音调核标记（最高音高点取 `┐`），
+    复合词优先整体标注，CSS 提供“有/无音调”切换。
 - 详细转换说明、优化、汉化与 EBWin4 链接兼容修复见
   [MDX_CONVERSION.md](MDX_CONVERSION.md)。
 
@@ -26,8 +35,18 @@
 | `tools/extract_capsules.py` | 从源词典提取胶囊文字与悬浮提示 |
 | `tools/build_capsule_translation.py` | 生成胶囊/提示中文翻译审核表 |
 | `tools/build_english_table.py` | 生成英文界面标记/残留英文审核表 |
+| `tools/accent_sources.py` | 只读解析 NHK 日本語発音アクセント新辞典 / デジタル大辞泉 MDX，导出音调核表缓存 |
+| `tools/accent_core.py` | 音调判定引擎：UniDic 单 token 完全匹配优先，回退音调词典精确检索；冲突/多候选标记 |
+| `tools/furigana_split.py` | 词头振假名拆分（JmdictFurigana 位置数据 + DP 对齐回退） |
+| `tools/update_mdx_accent.py` | 音调标注与振假名拆分版 MDX/MDD 生成 + 审核明细输出 |
+| `tools/pitch_lib.py` | Touitsu 音调核逻辑（`web/lib/pitch.js`）的 Python 移植 |
+| `tools/pitch_sentence.py` | 例句全句音调分析（复合词合并、词典补齐、音调标记 HTML 渲染） |
+| `tools/example_dict_lib.py` | 例句抽取、去重与样式渲染公共库 |
+| `tools/build_example_dict.py` | 构建 `Jitendex例句词典` |
+| `tools/build_example_pitch_dict.py` | 构建 `Jitendex例句词典（全句音调版）` |
 | `tools/assets/style.css` | 自写 IE11 兼容样式表（改编自 Jitendex `styles.css`，CC BY-SA 4.0） |
 | `tools/assets/ATTRIBUTION.md` | 写入成品与 MDX 头部/版权词条的完整署名与改动说明 |
+| `tools/assets/EXAMPLE_ATTRIBUTION.md` | 例句词典署名与许可说明 |
 | `tools/data/*.csv` | 经审核的胶囊/提示与界面标记中文翻译表（转换器输入） |
 | `licenses/HanaMinA-LICENSE.txt` | 花園フォント许可全文 |
 | `MDX_CONVERSION.md` | 转换细节、验收记录与复现命令 |
@@ -35,11 +54,20 @@
 
 ## 环境与复现
 
-需要 Python 3.10+ 与 `mdict-utils>=1.3.14`：
+需要 Python 3.10+、`mdict-utils>=1.3.14` 与 `fugashi>=1.3`（音调/例句相关脚本）：
 
 ```bat
 python -m pip install -r requirements.txt
 ```
+
+音调核对与例句分词还需本机准备：
+
+- UniDic（默认 `..\unidic-cwj-202512`），通过 `--unidic` / `--mecabrc` 指定
+- NHK 日本語発音アクセント新辞典 / 大辞泉 MDX（通过 `--nhk` / `--daijisen` 传给
+  `tools\accent_sources.py`；仅只读解析并生成 `reports\accent_db.pkl` 缓存）
+- JmdictFurigana 2.3.1+2026-11-25 的 `JmdictFurigana.json`（放在
+  `third_party\JmdictFurigana\`，已 gitignore；可从
+  https://github.com/Doublevil/JmdictFurigana/releases 获取）
 
 将源 Yomitan 词典包放在
 `jitendex-yomitan-zh-full-review-dedup-20260927/`（目录名可用参数指定），然后：
@@ -49,8 +77,9 @@ python tools\yomitan2mdx.py "jitendex-yomitan-zh-full-review-dedup-20260927" "fi
 python tools\verify_conversion.py "jitendex-yomitan-zh-full-review-dedup-20260927" "fixed\Jitendex.org [2026-08-11] 中文版 全库校订去重版" --translation-table "tools\data\capsule_translation_table.csv" --ui-translation-table "tools\data\english_ui_translation_table.csv"
 ```
 
-审计与翻译表提取/生成脚本的用法见各脚本头部注释与
-[MDX_CONVERSION.md](MDX_CONVERSION.md)。
+音调标注与例句词典的完整复现命令见
+[MDX_CONVERSION.md](MDX_CONVERSION.md) 的“音调标注与例句词典”章节；
+各脚本用法亦见脚本头部注释。
 
 ## 许可与版权
 
@@ -75,3 +104,5 @@ python tools\verify_conversion.py "jitendex-yomitan-zh-full-review-dedup-2026092
 - `reports/`：审核表、自检/审计/批量检索报告及诊断临时文件
 - `third_party/pangloss/`：仅用于可行性验证的第三方 pangloss 二进制及其
   GPL-3.0 许可文件（未包含在本仓库中）
+- `third_party/JmdictFurigana/`：JmdictFurigana 位置数据（CC BY-SA，约 35 MB，
+  仅本地使用，不入库）

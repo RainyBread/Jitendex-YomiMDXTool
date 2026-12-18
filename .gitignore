@@ -22,6 +22,7 @@ dist/
 # Local third-party tooling (pangloss.exe is a GPL-3.0 third-party binary
 # used only for the earlier feasibility test; not part of this repository)
 /third_party/pangloss/
+/third_party/JmdictFurigana/
 *.exe
 
 # Local logs / temp files

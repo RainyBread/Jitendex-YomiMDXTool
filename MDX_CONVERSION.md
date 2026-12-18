@@ -133,3 +133,121 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
 
 （注：`_fixtools` 为本地外部参考工具，不属于本仓库；`reports\` 下的输出为本地
 生成物，已被 `.gitignore` 排除。）
+
+## 音调标注、振假名拆分与例句词典（2026-12-18 更新）
+
+### 1. 主词典音调版
+
+成品：`fixed/Jitendex.org [2026-08-11] 中文版 全库校订去重版（音调版）/`
+（不覆盖基础版；共 572,514 条记录，MDX 头 Title 加“（音调版）”，Description/
+署名页补充本版说明）。
+
+- **词头振假名拆分**（`tools/furigana_split.py`）：将原整词
+  `<ruby>词形<rt>读音</rt></ruby>` 拆成逐段对齐的振假名，去掉与写法相同的假名。
+  - 优先使用 JmdictFurigana 2.3.1+2026-11-25 的精确 `(text, reading)` 位置数据
+    （覆盖 225,301 个唯一词头 ruby 中的 213,264 个）；
+  - 未覆盖且有汉字的 10,591 个词头用 DP 假名对齐回退（其中 3,442 个产生实际
+    拆分变化）；其余 1,446 个纯假名词头保持原样；
+  - 例：`ぼりぼり食べる（ぼりぼりたべる）` → `ぼりぼり食（た）べる`；
+    `運が良い（うんがいい）` → `運（うん）が良（い）い`（JmdictFurigana 位置）；
+    `学生（がくせい）` → `学（がく）生（せい）`。
+- **词头音调核序号**（`tools/accent_core.py`、`tools/update_mdx_accent.py`）：
+  在词头后加空格并追加 `⓪/①/②/③…`（`<span class="pitch-accent">`，CSS
+  `font-weight: normal; font-size/font-family: inherit`，位置由 `style.css`
+  与 MDD `\style.css` 提供）。
+  - 第一权威：UniDic（unidic-cwj-202512）单 token 完全匹配（表记形与读音均与
+    词条一致）时的 `aType` 首值；
+  - 回退：NHK 日本語発音アクセント新辞典 / デジタル大辞泉 的同词条精确检索
+    （按读音/表记/同音异义及 Jitendex 词性标签优选条目）；
+  - 冲突取 NHK 并记入审核明细；无读音的纯词头按表记唯一匹配；
+  - 所有 433,088 个唯一词头（660,932 处含假名副本）均走过流程：
+    122,766 个唯一词头成功追加音调序号（含副本 222,313 处），其余保持原样。
+  - 结构校验：572,514 条检索键集合不变；除 headword 外正文/链接逐字节不变；
+    headword 拆分前后的词形文本与读音（平假名归一化）100% 一致，无 `rt==base`
+    冗余；MDD 250 个资源（含新 `\style.css`）。
+- **音调审核明细**（不入库）：`reports/after_accent/音调审核明细.md` 与
+  `reports/after_accent/音调审核明细.csv`，仅收录有疑点词条（23,238 条）：
+  - 冲突：UniDic vs NHK 395、NHK vs 大辞泉 399、UniDic vs 大辞泉 1,097；
+  - 多候选：词典多候选 12,328（含跨条目）；UniDic `aType` 多值 14,653；
+  - 模糊读音匹配 2,910；无读音仅表记匹配 1,428；仅許容 5。
+  - CSV 列：表記、读音、判定音调、来源、疑点类型、UniDic、NHK、大辞泉、说明。
+  权威顺序：UniDic 完全匹配 + 音调词典精确匹配为第一权威；冲突时显示取 NHK
+  （音调辞书），并在明细中给出双方原值。
+
+### 2. Jitendex例句词典（基础版）
+
+成品：`fixed/Jitendex例句词典/`（`Jitendex例句词典.mdx` 26,077 条含版权页，
+3.47 MB；`.mdd` 仅样式）。
+
+- 从源 Yomitan `term_bank_*.json` 抽取 50,804 个 `example-sentence` 节点，按
+  Tatoeba 来源编号去重得 **26,076** 条例句；重复条目的关键词高亮/译文取最常见
+  变体为正本，并汇总全部标注关键词。
+- 每条例句以**日文原文纯文本**（不含振假名）为检索键独立成条；正文保留原
+  Jitendex 例句盒结构（`example-sentence-a/b`、`example-keyword`、逐字 ruby、
+  中文译文）与来源标注，另加关键词与 Tatoeba 来源链接（`data-sc-source`）。
+- 校验：26,076 条全部存在；每条含原文、译文与完整 ruby（与源节点 ruby 数一致）；
+  MDD `\style.css` 含例句样式。
+
+### 3. Jitendex例句词典（全句音调版）
+
+成品：`fixed/Jitendex例句词典（全句音调版）/`（不覆盖基础例句词典；
+`Jitendex例句词典（全句音调版）.mdx` 7.12 MB）。
+
+- 词级原则与主词典音调任务一致（UniDic 单 token 精确 aType 优先，音调词典
+  精确匹配回退）；活用形沿用 Touitsu `web/lib/pitch.js` 的音调核推导逻辑
+  （`tools/pitch_lib.py` 移植，22 句对照测试与 JS 输出完全一致）。
+- **复合词优先合并**：相邻未活用内容词若在音调词典中存在整体词条
+  （如 学生+生活、東京+大学、お+母さん、私+たち、６+月），优先合并为一个音调
+  单位并使用复合词整词音调；共合并 7,520 个单位。
+- 全句 159,622 个音调单位中 156,311（97.93%）有确定音调核（含 1,904 个由音调
+  词典补齐），3,311 个未知单位仅显示读音、不猜测音调核。
+- 渲染：每个单位 `<span class="pu" data-s data-r data-a>`，拍级
+  `<span class="pm l|h|u">`，最高音高点后输出 `<span class="pk">┐</span>`
+  （平板单位标于单位末拍）；结构便于维护/重新生成。
+- CSS 双版本切换：每条例句含 `input.pitch-switch`（默认 checked）+ `label`
+  开关，`:not(:checked) ~ .pitch-body { display:none }` 控制有/无音调；
+  另支持外层 `pitch-off` class。样式打入 `\style.css` 与 `style.css`。
+- 统计：`reports/example_pitch_stats.md`（不入库）。
+
+### 4. 数据来源与许可
+
+- JmdictFurigana 2.3.1+2026-11-25（CC BY-SA，Jitendex 原有署名已包含）。
+- UniDic（unidic-cwj-202512，NINJAL，GPL/LGPL/BSD）仅本地读取。
+- NHK 日本語発音アクセント新辞典 / デジタル大辞泉 仅作本机只读回退核对，
+  不分发原文与资源；成品只包含派生音调核数值。
+
+### 5. 复现命令
+
+```bat
+cd /d "E:\MyStorage\JapaneseDicts\Jitendex-ZH"
+
+:: 1) 音调词典缓存（NHK + 大辞泉，只读）
+python -X utf8 tools\accent_sources.py ^
+  --nhk "E:\MyStorage\JapaneseDicts\MyDicts\2-音调\NHK 日本語発音アクセント新辞典\NHK 日本語発音アクセント新辞典.mdx" ^
+  --daijisen "E:\MyStorage\JapaneseDicts\MyDicts\5-日日\大辞泉_无音频\大辞泉.mdx" ^
+  --out reports\accent_db.pkl
+
+:: 2) 主词典音调版 + 审核明细
+python -X utf8 tools\update_mdx_accent.py ^
+  --input-mdx "fixed\Jitendex.org [2026-08-11] 中文版 全库校订去重版\Jitendex.org [2026-08-11] 中文版 全库校订去重版.mdx" ^
+  --out-dir "fixed\Jitendex.org [2026-08-11] 中文版 全库校订去重版（音调版）" ^
+  --title "Jitendex.org [2026-08-11] 中文版 全库校订去重版（音调版）" ^
+  --accent-db reports\accent_db.pkl --jf third_party\JmdictFurigana\JmdictFurigana.json ^
+  --unidic "E:\MyStorage\JapaneseDicts\unidic-cwj-202512" --mecabrc "E:\MyStorage\JapaneseDicts\Touitsu\data\mecabrc" ^
+  --media-root "jitendex-yomitan-zh-full-review-dedup-20260927\jitendex" ^
+  --style tools\assets\style.css --attribution tools\assets\ATTRIBUTION.md ^
+  --audit-dir reports\after_accent --overwrite
+
+:: 3) 例句词典（基础版）
+python -X utf8 tools\build_example_dict.py --source jitendex-yomitan-zh-full-review-dedup-20260927 ^
+  --out-dir "fixed\Jitendex例句词典" --title "Jitendex例句词典" ^
+  --style tools\assets\style.css --attribution tools\assets\EXAMPLE_ATTRIBUTION.md --overwrite
+
+:: 4) 例句词典（全句音调版）
+python -X utf8 tools\build_example_pitch_dict.py --source jitendex-yomitan-zh-full-review-dedup-20260927 ^
+  --out-dir "fixed\Jitendex例句词典（全句音调版）" --title "Jitendex例句词典（全句音调版）" ^
+  --style tools\assets\style.css --attribution tools\assets\EXAMPLE_ATTRIBUTION.md ^
+  --accent-db reports\accent_db.pkl ^
+  --unidic "E:\MyStorage\JapaneseDicts\unidic-cwj-202512" --mecabrc "E:\MyStorage\JapaneseDicts\Touitsu\data\mecabrc" ^
+  --stats-out reports\example_pitch_stats.md --overwrite
+```

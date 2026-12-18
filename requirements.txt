@@ -1,1 +1,2 @@
 mdict-utils>=1.3.14
+fugashi>=1.3
