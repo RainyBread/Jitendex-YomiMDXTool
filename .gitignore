@@ -19,10 +19,12 @@ dist/
 # Working reports, audit output and diagnostic scratch scripts
 /reports/
 
-# Local third-party tooling (pangloss.exe is a GPL-3.0 third-party binary
-# used only for the earlier feasibility test; not part of this repository)
+# Local third-party tooling and reference documents (pangloss.exe is a
+# GPL-3.0 third-party binary used only for the earlier feasibility test;
+# Utaer-Doc is a local read-only rulebook reference; not part of this repository)
 /third_party/pangloss/
 /third_party/JmdictFurigana/
+/third_party/Utaer-Doc/
 *.exe
 
 # Local logs / temp files
