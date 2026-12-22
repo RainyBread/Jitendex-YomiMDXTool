@@ -20,10 +20,12 @@
   - 从源词典抽取全部 26,076 条唯一例句（按 Tatoeba 编号去重），每条例句独立成条，
     保留原 Jitendex 样式、逐字 ruby、关键词高亮与中文译文。
 - `fixed/Jitendex例句词典（全句音调版）/`
-  - 例句词典的全量音调版（不覆盖上一步）：以 NHK 日本語発音アクセント新辞典
-    Ⅰ/Ⅱ/Ⅲ 规则书（Utaer 引擎纳入 `tools/utaer_engine/`）与 UniDic-CWJ 2025.12
-    推导全句音调；读音先按 **NHK 发音词典 > 大辞林 > 例句自带 ruby** 校正后重算；
-    每个音调单位以横线与 CSS 绘制的 `┐` 下降线连成一横一竖；CSS 提供“有/无音调”切换。
+  - 例句词典的全量音调版（不覆盖上一步）：以 Utaer 文档（`third_party/Utaer-Doc` 的 NHK 日本語発音アクセント新辞典
+    Ⅰ/Ⅱ/Ⅲ 规则书与 UniDic 手册；规则引擎纳入 `tools/utaer_engine/`）与
+    UniDic-CWJ 2025.12 推导全句音调；读音/音调先按 **Utaer 文档音调资料 > 大辞林 >
+    例句自带 ruby** 校正后重算；按句子级 H/L 标记决定高音与下降位置，最高点以与
+    前接横线连体的 `┐` 下降线表示；不设音调开关（始终显示）。维护工作流见
+    [MDX_CONVERSION.md](MDX_CONVERSION.md) 的“例句音调词典维护工作流”。
     审核清单本地生成于 `reports/after_example_tuning/例句音调审核清单.md/.csv`
     （读音修正表 `例句读音修正表.csv`，均不入库）。
 - 详细转换说明、优化、汉化与 EBWin4 链接兼容修复见
@@ -43,10 +45,10 @@
 | `tools/accent_core.py` | 音调判定引擎：UniDic 单 token 完全匹配优先，回退音调词典精确检索；冲突/多候选标记 |
 | `tools/furigana_split.py` | 词头振假名拆分（JmdictFurigana 位置数据 + DP 对齐回退） |
 | `tools/update_mdx_accent.py` | 音调标注与振假名拆分版 MDX/MDD 生成 + 审核明细输出 |
-| `tools/reading_authority.py` | 例句读音权威校正（NHK 发音词典 > 大辞林 > 例句 ruby）、复合词 ruby 校验、复合词/活用形校验 |
-| `tools/example_pitch_engine.py` | 接入 `tools/utaer_engine/` 的全句音调引擎（读音校正 hook + 多下降核/┐ 连体 HTML 渲染） |
+| `tools/reading_authority.py` | 例句读音/音调权威校正（Utaer 文档 NHK 音调资料 > 大辞林 > 例句 ruby）、复合词 ruby 校验、复合词/活用形校验 |
+| `tools/example_pitch_engine.py` | 接入 `tools/utaer_engine/` 的全句音调引擎（读音/整词校正 hook、句子级 H/L、多下降核/┐ 连体 HTML 渲染，无音调开关） |
 | `tools/example_pitch_audit.py` | 例句不确定音调条目审核分类（未知词/读音修正/多核/规则口径/词典冲突） |
-| `tools/utaer_engine/` | 从本地 Utaer 项目（MIT）纳入的 NHK 规则引擎；含 Windows fugashi 适配与读音 hook，详见其 README/LICENSE |
+| `tools/utaer_engine/` | 从本地 Utaer 项目（MIT）纳入的 NHK 规则引擎；含 Windows fugashi 适配、读音 hook、接頭辞 P1/P2、付属語连链、の例外、受身/使役/ず 助動詞规则，详见其 README/LICENSE |
 | `tools/pitch_lib.py` | （旧版）Touitsu 音调核逻辑的 Python 移植，保留备查 |
 | `tools/pitch_sentence.py` | （旧版）例句全句音调分析/渲染，已由 `example_pitch_engine.py` 取代 |
 | `tools/example_dict_lib.py` | 例句抽取、去重与样式渲染公共库 |
@@ -75,8 +77,8 @@ python -m pip install -r requirements.txt
   `tools\accent_sources.py`；仅只读解析并生成 `reports\accent_db.pkl` 缓存）
 - 大辞林 MDX（例句读音权威校正用，通过 `--daijirin` 传给 `build_example_pitch_dict.py`，
   仅只读、不分发；默认缓存 `reports/daijirin_readings.pkl`）
-- Utaer 项目（WSL `~/Utaer`，MIT）及 `Utaer-Doc/NHK` 规则书仅作本地参考；规则引擎源码
-  已纳入 `tools/utaer_engine/`，NHK 规则书与词典原件不入库
+- Utaer 项目（WSL `~/Utaer`，MIT）及 Utaer 文档（`third_party/Utaer-Doc`）
+  仅作本地参考；规则引擎源码已纳入 `tools/utaer_engine/`，参考文档、NHK 规则书与词典原件不入库
 - JmdictFurigana 2.3.1+2026-11-25 的 `JmdictFurigana.json`（放在
   `third_party\JmdictFurigana\`，已 gitignore；可从
   https://github.com/Doublevil/JmdictFurigana/releases 获取）

@@ -188,41 +188,72 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
 - 校验：26,076 条全部存在；每条含原文、译文与完整 ruby（与源节点 ruby 数一致）；
   MDD `\style.css` 含例句样式。
 
-### 3. Jitendex例句词典（全句音调版）——NHK 规则调优版
+### 3. Jitendex例句词典（全句音调版）——Utaer 文档（NHK 规则）校正版
 
 成品：`fixed/Jitendex例句词典（全句音调版）/`（不覆盖基础例句词典；
-`Jitendex例句词典（全句音调版）.mdx` 7.33 MB，`.mdd` 仅样式）。
+`Jitendex例句词典（全句音调版）.mdx` 6.98 MB（6,976,128 字节），`.mdd` 仅样式）。
 
 - **引擎与第一权威**：纳入本地 Utaer 项目的确定性规则引擎
-  (`tools/utaer_engine/`，MIT，原项目 WSL `~/Utaer`，规则基于
-  `Utaer-Doc/NHK` 的 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书与
-  UniDic-CWJ 2025.12 的 `aType`/`aConType`/`aModType`)；复合名词/数词+助数词/
-  付属語/活用形/词性用法等按规则书推导，不使用统计或调型推测。Windows 下通过
-  `mecab_compat.py`（fugashi 适配层）复现 WSL MeCab 结果；Utaer 原 279 项自检
-  全部通过（规则未改动，仅加 morph_hook 与适配器；原 `tools/utaer_engine/README.md`）。
-- **读音权威校正（先于音调推导）**：对每个词先按
-  **NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby** 核对读音；
+  (`tools/utaer_engine/`，MIT，原项目 WSL `~/Utaer`)，以
+  Utaer 文档（`third_party/Utaer-Doc`）的 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ
+  规则书、UniDic 手册与 UniDic-CWJ 2025.12 的 `aType`/`aConType`/`aModType`
+  为第一权威；复合名词/数词+助数词/付属語/活用形/词性用法等按规则书推导，
+  不使用统计或调型推测。Windows 下通过 `mecab_compat.py`（fugashi 适配层）
+  复现 WSL MeCab 结果。
+- **读音/音调权威校正（先于音调推导）**：对每个词先按
+  **Utaer 文档（NHK 音调资料）> 大辞林 > 例句自带 ruby** 核对；
   支持 NHK/大辞林同词条多读音用 ruby 消歧、复合词跨词条读音校验、
   连浊/促音变、形容词与动词活用形校验；UniDic 与权威冲突时（如「琴」ごと→こと、
   「下品」げぼん→げひん、「闇夜」あんや→やみよ、「早急」さっきゅう→そうきゅう）
-  以权威读音覆盖并重算音调。共修正 1,354 个 token（ruby+NHK 973、
-  ruby+大辞林 264、ruby 81、ruby+连浊/促音变 30、NHK+大辞林 一致 6）。
+  以权威覆盖并重算音调。共修正 1,361 个 token（ruby+NHK 998、
+  ruby+大辞林 239、ruby 88、ruby+连浊/促音变 30、NHK+大辞林 一致 6）。
   全部读音修正记录见 `reports/after_example_tuning/例句读音修正表.csv`。
-- **全句音调标记**：137,332 个音调单位（平板 51,914、单核 81,000、单位内多核
-  4,418——后者多为 NHK 允许的付属語叠加如「でしょう」，全部入审核清单）；
-  645 个标点独立显示；13 个无读音未知文本单位（英文/符号）仅保留原文本。
-- **`┐` 下降线渲染**：每个单位输出
+- **Utaer 文档补正规则**（本次新增/加强，均有规则书或 UnivDic 手册出处）：
+  - 付属語连链：助詞之后若再接助詞/助動詞，NHK Ⅲ-1 1.1※ 要求在
+    前接助詞末尾插入下降核（例：きみだけ＼は、これから＼は）；若该句节
+    已有下降核则不二次下降（例：ま＼えには）。助動詞连链（れる/られる＋
+    ない/て/た/ず 等）不在此规则内，而由 NHK Ⅲ-2 各接続规则处理，
+    避免把 知られない/知られて 等平板活用错误加核。
+  - 「の」特殊处理：NHK Ⅲ-1 2.1 中尾高型/中高型末特殊拍＋の 的平板化
+    优先于单词固有调型（例：米の━、花の━、昨日の━、日本の━、
+    刺身の━），并保留数詞/順序詞/无声化尾高的下降例外（次の、基地の、
+    地下の、よその、一日の、二度の等，按 NHK 列举保持下降位置）。
+  - 接頭辞 お/ご 结合：按 UniDic 手册 6.7 表11 P1/P2 公式（利用 0→ご利用 0、
+    ふろ 2→おふろ 2、ゆっくり 3→ごゆっくり 4 = LHHHL；一句一例）。
+  - 特殊整词结合：对多形态素构成的权威词典整词条目（如 何も ナニモ━ 0、
+    今まで イママ＼デ、その場 ソノバ━、一生懸命 イッショーケ＼ンメー、
+    一所懸命、図書館 等）按 Utaer 文档 NHK 音调资料整词条目整体定调、
+    合并为单一アクセント単位（UniDic 最小切分不再拆散；词典按词性标注
+    消歧，如 一日［名詞］/［副詞］）。
+  - 句子级 H/L 连续高音：先生成句级 L/H 拍级标记，再决定高音横线与下降位置；
+    当下一单位高音起点能接上当前单位高音终点时合并连续高音平台、后移下降线
+    （例：この/りろん LHHLL → このり↓ろん，而非 この↓り↓ろん）。
+  - 助動詞 ず：按 NHK Ⅲ-2 3.「〜ない」の類与「ない」同型处理
+    （知る0・知られる0・知られない0 → 知られず0；知られずに0；
+    食べず2、飲まず2、知らず0、行かず0、せず0）。
+  - 受身・使役助動詞 れる/られる/せる/させる：按 NHK Ⅲ-2 活用形一覧表
+    下一段型活用处理て/た/たら/たり 的核前移与句尾連用形（中止法）核前移：
+    魅せられる 4 → 魅せられた／魅せられて 3（魅せら↓れた）；
+    守らせる 4 → 守らせて 3、守らせ（句尾連用形）3；守らせない 4；
+    食べさせて 3、食べさせ 3、書かせて 2 等。
+  - 形式名詞 もの（2型）＋だ：按付属語不干渉保持 ものだ 2型
+    （もの┐だ；もの 2 → ものだ 2）。
+- **全句音调标记**：136,068 个音调单位（平板 49,543、单核 82,060、
+  单位内多核 4,465——后者多为 NHK 允许的付属語叠加如「でしょう」，
+  全部入审核清单）；645 个标点独立显示；13 个无读音未知文本单位
+  （英文/符号）仅保留原文本。
+- **`┐` 下降线渲染**：每个句子级音调组输出
   `<span class="pu" data-s data-r data-a data-f data-p>`，拍级
-  `<span class="pm l|h|u">`，最高音高点后输出 `<span class="pk">┐</span>`；
+  `<span class="pm l|h">`，最高音高点/下降点后输出 `<span class="pk">┐</span>`；
   样式用伪元素把高拍顶部的 2px 横线与 `pk` 顶边、右边竖线连成连续的一横一竖
   「┐」下降线（字面 ┐ 保留在 DOM 中以 `aria-hidden` 隐藏，保证可访问/可检索），
   支持单位内多个下降核（逐一标注）。
-- **CSS 双版本切换**：每条例句含 `input.pitch-switch`（默认 checked）+ `label`
-  开关，`:not(:checked) ~ .pitch-body { display:none }` 控制有/无音调；
-  另支持外层 `pitch-off` class。样式打入 `\style.css` 与 `style.css`。
+- **无音调开关**：每条例句直接显示句子级音调层（不再包含 `input.pitch-switch`、
+  `label.pitch-toggle`、`.pitch-body` 或 `pitch-off` 等开关结构）；样式打入
+  `\style.css` 与 `style.css`，MDD 中 CSS 与外部 `style.css` 一致。
 - **审核清单**（不入库，本地生成）：`reports/after_example_tuning/例句音调审核清单.md`
-  与 `.csv`（7,026 条单位，分类：单位内多核 4,418、规则口径待核（用户确认/未载）
-  2,166、读音/调型修正待复核 447、未知词/语种倾向兜底 22、词典调型不一致 12）。
+  与 `.csv`（6,590 条单位，分类：单位内多核 4,465、规则口径待核（用户确认/未载）
+  1,664、读音/调型修正待复核 450、词典调型不一致 23、未知词/语种倾向兜底 22）。
   完整统计与读音修正示例见 `reports/example_pitch_stats.md`。
 
 ### 4. 数据来源与许可
@@ -230,7 +261,7 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
 - JmdictFurigana 2.3.1+2026-11-25（CC BY-SA，Jitendex 原有署名已包含）。
 - UniDic（unidic-cwj-202512，NINJAL，GPL/LGPL/BSD）仅本地读取。
 - **Utaer**（MIT，© 2026 RainyBread）规则引擎核心已纳入 `tools/utaer_engine/`
-  并保留 `LICENSE`；其参考的 `Utaer-Doc/NHK` 规则书文本不随仓库分发。
+  并保留 `LICENSE`；其参考的 `third_party/Utaer-Doc` 文档文本不随仓库分发。
 - NHK 日本語発音アクセント新辞典 / 大辞林 / デジタル大辞泉 仅作本机只读核对，
   不分发原文与资源；成品只包含派生音调/读音信息。
 
@@ -261,7 +292,7 @@ python -X utf8 tools\build_example_dict.py --source jitendex-yomitan-zh-full-rev
   --out-dir "fixed\Jitendex例句词典" --title "Jitendex例句词典" ^
   --style tools\assets\style.css --attribution tools\assets\EXAMPLE_ATTRIBUTION.md --overwrite
 
-:: 4) 例句词典（全句音调版·NHK 规则调优）
+:: 4) 例句词典（全句音调版·Utaer 文档/NHK 规则校正）
 python -X utf8 tools\build_example_pitch_dict.py --source jitendex-yomitan-zh-full-review-dedup-20260927 ^
   --out-dir "fixed\Jitendex例句词典（全句音调版）" --title "Jitendex例句词典（全句音调版）" ^
   --style tools\assets\style.css --attribution tools\assets\EXAMPLE_ATTRIBUTION.md ^
@@ -275,3 +306,91 @@ python -X utf8 tools\build_example_pitch_dict.py --source jitendex-yomitan-zh-fu
   --reading-fixes-csv reports\after_example_tuning\例句读音修正表.csv ^
   --overwrite
 ```
+
+
+## 例句音调词典维护工作流（固定文档，2026-12-22）
+
+本节固定本轮（Utaer 文档 / NHK 规则校正）例句音调词典的维护流程，后续修改须按此执行。
+
+### 0. 权威资料与约束
+
+- 音调第一权威：**Utaer 文档**（`third_party/Utaer-Doc`，含 NHK 日本語発音アクセント新辞典
+  Ⅰ/Ⅱ/Ⅲ 规则书、UniDic 手册、Utaer `docs/unidic_and_f0` 规则说明）；
+  读音/音调本地对照资料顺序为 **Utaer 文档（NHK 音调资料）> 大辞林 > 例句自带 ruby**。
+- UniDic-CWJ 2025.12 的 `aType`/`aConType`/`aModType` 是基线数据；与 Utaer 文档规则
+  冲突时按规则书修正，不采用统计/机器学习推测。
+- **先找规则依据，再改代码**：每条修复必须能指向规则书章节、UniDic 手册表号，或
+  用户明确确认的口径；规则书未载的用户确认项必须在注释/`source_ref`/文档中明确
+  标注「用户确认」。不得凭单个例句硬编码单词调型（能由词性/活用/拍数/aConType
+  推导的写成规则；只有读音等词典事实才登记例外表）。
+- 源词典、本机词典与 `_fixtools` 只读；不修改 `third_party/Utaer-Doc` 原件；
+  `tools/utaer_engine` 改动须保持确定性并补充 `source_ref`；审核明细与成品不入库。
+
+### 1. 复现与定位
+
+1. 运行单句探针：打印 `ExamplePitchEngine.analyze()` 的 token（表記/lemma/品詞/
+   活用型・形/`aType`/`aConType`/`aModType`/derived_by）、units、规则报告与
+   `analyze_sentence_render()` 的 H/L、falls、peaks。
+2. 以用户报告用例为中心生成一批相似词（同类助詞/助動詞、同活用、同接头辞、
+   同句型）和反例（假名同音、助動詞链、平板动词等），一并探针输出。
+3. 定位可参照规则文件：`third_party/Utaer-Doc/NHK/`（按 Ⅰ/Ⅱ/Ⅲ-1/2/3/Ⅲ全般
+   章节号）或 `UNIDIC_manual.pdf`（表9/表10/表11/表12）；确认后写进规则
+   `source_ref` 与注释。若规则书无明文而来自用户，标注「用户确认」。
+
+### 2. 代码落点
+
+- 规则引擎规则：`tools/utaer_engine/stage2_rules/` 下新增/修改模块，并在
+  `stage2_rules/__init__.py` 的 `BUILTIN_RULE_MODULES` 注册；优先级/阶段按
+  `DERIVATION`（逐 token 推导，`priority` 越大越先）或 `VALIDATION`（全部推导后
+  的整句校验，如 `R-PART-CHAIN-DOWNSTEP`、`R-AUX-RENYO`）选择。
+- 读音/词典/词形归一化：`tools/example_pitch_engine.py` 的 `morph_hook` 预处理
+  （`reading_authority` 校正、`R-AUTH-WHOLEWORD` 权威整词、`_normalize_prefix_tokens`、
+  `_normalize_aux_stems`）。
+- 渲染层：`example_pitch_engine.py` 的 `analyze_sentence_render()` /
+  `render_pitch_line()` / `render_pitch_panel()`；CSS 在 `tools/example_dict_lib.py`
+  的 `PITCH_EXTRA_CSS`（当前无音调开关；`┐` 用 `.pk::before/::after` 与横线连体）。
+- 修改后必须执行语法编译检查（`python -m py_compile ...`）。
+
+### 3. 回归测试
+
+1. 运行/更新中心化回归测试脚本，生成 `reports/例句音调规则回归测试.md`
+   （不入库）：核心断言 + 反例 + 相似词语输出表。至少覆盖：
+   - 助詞连链：きみだけは・これからは（LHHHL）、まえには（HLLL）；
+   - の特殊处理：米の/花の/昨日の/日本の/刺身の（平板化）、次の/基地の/
+     地下の/よその/一日の/二度の/フタツの（例外保持）；
+   - 接頭辞 お/ご：ご利用0、おふろ2、ふろ2、ごゆっくり4（LHHHL）；
+   - 整词：何も/なにも0、今まで3、その場0、一生懸命5、一所懸命4；
+   - 句子级高音连接：この理論 → このり↓ろん（LHHLL），标点断句；
+   - 助動詞：「ず」与「ない」同型（知られず0 等）；受身/使役て・た・句尾連用形
+     （魅せられた3、守らせて3、守らせ（句尾）3、守らせない4）；
+   - 形式名詞：もの2、ものだ2；
+   - 反例：いた/したい/せいか/アイだ/持って/ことに/ここに 等不得误合并。
+2. 确认旧用例不回归（琴 ごと→こと、下品 げぼん→げひん、闇夜 あんや→やみよ、
+   早急 さっきゅう→そうきゅう 等）且相似词无新增错误；如发现规则书未载的
+   惯例，按「用户确认」记录并列入审核清单。
+
+### 4. 全量重建与产物校验
+
+执行 `### 5. 复现命令` 第 4 步 `build_example_pitch_dict.py`（含 `--daijirin`、
+`--accent-db`、`--unidic`、`--mecabrc`、`--stats-out`、`--audit-*`、
+`--reading-fixes-csv`、`--overwrite`）。重建后检查：
+
+- `fixed/Jitendex例句词典（全句音调版）/` 的 `.mdx`/`.mdd`/`style.css`/`ATTRIBUTION.md`
+  更新成功；例句键集合与基础例句词典一致（26,076 条例句 + 各自版权词条）；
+- MDX 中无 `pitch-switch`/`pitch-toggle`/`pitch-body`/`pitch-off`，且每条词条有
+  `pitch-panel`/`pitch-line`；MDD 内 `\style.css` 与外部 `style.css` 一致，
+  保留 `.pk::before/::after` 连体角线；
+- 更新 `reports/example_pitch_stats.md`、`reports/after_example_tuning/`
+  审核 MD/CSV 与读音修正 CSV（不入库），核对统计数字写入 `README.md`/
+  `MDX_CONVERSION.md`/`tools/build_example_pitch_dict.py` 的说明；
+- 抽查目标词条在成品 MDX 中的 `data-s/data-r/data-a/data-f/data-p` 与渲染文本
+  （如 魅せられた `みせら┐れた`、知られず `しられず┐` 平板、守らせ、`まもら┐せ、`）。
+
+### 5. 视觉与收尾
+
+- 用 headless Edge 生成小样 HTML 加载成品 `style.css` 截图，确认高拍横线与
+  `┐` 顶横/右竖连续成一体，无音调开关残留。
+- 同步更新固定文档：`MDX_CONVERSION.md`（规则/统计/本工作流）、`README.md`
+  （成品说明与工具表）、`LICENSE.md`（署名与本地只读资料）、
+  `tools/utaer_engine/README.md`（本地改动与规则出处）。
+- 审核清单、统计、临时探针与成品资源均不入库；仅按用户要求提交 git。

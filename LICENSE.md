@@ -52,12 +52,15 @@
   https://clrd.ninjal.ac.jp/unidic/ 。词典数据不随本仓库分发，脚本通过
   `--unidic` 指向本机目录。
 - **NHK 日本語発音アクセント新辞典 / 大辞林 / デジタル大辞泉**：仅作为本地用户
-  词典，在 UniDic 未完全匹配或读音校准时只读核对（不修改、不分发原文或资源）；
-  例句读音权威顺序为 NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby。
+  词典，在 UniDic 未完全匹配或读音/音调校准时只读核对（不修改、不分发原文或资源）。
+- **Utaer 文档（`third_party/Utaer-Doc`）**：音调相关的第一权威资料，含
+  NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书、UniDic 手册等；参照优先级为
+  Utaer 文档（NHK 规则/音调资料）> 大辞林 > 例句自带 ruby。仅本地只读参考，
+  不随仓库或成品分发。
 - **Utaer**：本地 Utaer 项目（WSL `~/Utaer`，MIT License，© 2026 RainyBread）的
-  确定性音调规则引擎（依 `Utaer-Doc/NHK` 的 NHK 日本語発音アクセント新辞典
-  Ⅰ/Ⅱ/Ⅲ 规则书与 UniDic 2025.12）已摘录纳入 `tools/utaer_engine/`，并保留
-  原 `LICENSE` 与改动说明（`README.md`）；`Utaer-Doc/NHK` 规则书文本不随仓库分发。
+  确定性音调规则引擎（依 Utaer 文档 / `third_party/Utaer-Doc` 的 NHK 规则书与
+  UniDic 2025.12）已摘录纳入 `tools/utaer_engine/`，并保留原 `LICENSE` 与改动说明
+  （`README.md`）；参考文档文本不随仓库分发。
 - **Touitsu**：旧版全句音调核逻辑参考本地 Touitsu 项目 `web/lib/pitch.js`，
   其 Python 移植（`tools/pitch_lib.py`、`tools/pitch_sentence.py`）保留备查；
   调优后的例句音调版已改用 `tools/utaer_engine/` 规则引擎。
