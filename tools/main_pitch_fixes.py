@@ -30,11 +30,28 @@ ACCENT_OVERRIDES = {
     ('るんるん', ''): (1, 'daijirin', '大辞林4「るんるん」[1]；大辞泉 ①'),
     ('ブル', ''): (1, 'daijirin', '大辞林4「ブル」[1]；大辞泉 ①'),
     ('リーマン', ''): (0, 'daijirin', '大辞林4「リーマン」[0]（サラリーマンの略）；大辞泉 ⓪'),
+    ('まま', ''): (2, 'nhk', 'NHK まま《×儘》（その〜）＝ママ＼②；大辞林4「まま【儘随任】」[2]；Jitendex 词义为保持原样/状态（非「間々」）'),
+    ('イクラ', ''): (0, 'nhk', 'NHK イクラ（さけやますの卵）＝イクラ━⓪；大辞林4「イクラ」[0]；原流程已取 0，显式锁定'),
+    # ---- 2026-12-22 round-4 numeral/counter fixes (report D1) ----
+    ('一件', 'いっけん'): (1, 'nhk', 'NHK「１件」（件数）イ＼ッケン①；Jitendex 释义为件数，非 NHK「一件」（あの一件）⓪'),
+    ('三枚', 'さんまい'): (1, 'nhk', 'NHK「３枚」（紙が〜残る）サ＼ンマイ①；Jitendex 释义为数量义，非「三枚」（魚を〜）⓪'),
+    ('一札', 'いっさつ'): (4, 'nhk', 'NHK「一札」［名詞］イッサツ＼④；Jitendex 仅名词，不用 NHK［副詞］⓪'),
+    ('一色', 'いっしょく'): (4, 'nhk', 'NHK「１色」［名詞］イッショク＼④；Jitendex 仅名词，不用 NHK［副詞］⓪'),
+    ('一席', 'いっせき'): (4, 'nhk', 'NHK「１席」［名詞］イッセキ＼④；Jitendex 仅名词，不用 NHK「一席」［副詞］⓪'),
+    ('１着', 'いっちゃく'): (4, 'nhk', 'NHK「１着」［名詞］イッチャク＼④；Jitendex 名词义，不用 NHK［副詞］⓪'),
+    ('１泊', 'いっぱく'): (4, 'nhk', 'NHK「１泊」［名詞］イッパク＼④；与同词表记「一泊」④一致，不用［副詞］⓪'),
+    ('１度', 'いちど'): (3, 'nhk', 'NHK 名詞「１度，一度」（回数）イチド＼③；Jitendex 释义为次数，不用 NHK「１度」（气温）②；副词义⓪'),
+    ('一年生', 'いちねんせい'): (3, 'nhk', 'NHK「１年生」（〜になる）イチネ＼ンセー③；Jitendex 首义为学生，植物义⓪'),
+    ('二年生', 'にねんせい'): (2, 'nhk', 'NHK「２年生」（中学〜）ニネ＼ンセー②；Jitendex 首义为学生/植物义；与「２年生」②一致'),
 }
 
 # (term, reading, full Jitendex POS-code tuple) -> (nucleus, source, detail)
 POS_ACCENT_OVERRIDES = {
     ('こん', '', ('adv-to', 'adv', 'on-mim')): (1, 'daijirin', '大辞林4「こん」[1]（副詞）＋大辞泉「こん［副］」①；连体词条目保持原 0'),
+    # D1-001: homograph 一位(いちい, 红豆杉) has POS ('n','uk') and stays ⓪.
+    ('一位', 'いちい', ('n',)): (2, 'nhk', 'NHK「１位」イチ＼イ②；同为一位(いちい)的红豆杉条目 POS 含 uk，保持⓪'),
+    # E: 感動詞「ああ」① vs 副詞「ああ（〜言う）」⓪.
+    ('ああ', '', ('int',)): (1, 'nhk', 'NHK ああ《×嗚呼》［感動詞］ア＼ー①；当前⓪来自 NHK「ああ（〜言う）」［副詞］'),
 }
 
 # Remove accents wrongly inherited from UniDic content-word homographs (C category).
@@ -95,19 +112,21 @@ def apply_overrides(dec, term, reading, pos_codes):
     if pkey in POS_ACCENT_OVERRIDES:
         n, src, detail = POS_ACCENT_OVERRIDES[pkey]
         dec["atype"] = n; dec["source"] = src; dec["flags"] = []
-        dec["detail"] = [detail]
+        dec["detail"] = [detail]; dec.pop("atype_seq", None)
         return dec
     if key in ACCENT_OVERRIDES:
         n, src, detail = ACCENT_OVERRIDES[key]
         dec["atype"] = n; dec["source"] = src; dec["flags"] = []
-        dec["detail"] = [detail]
+        dec["detail"] = [detail]; dec.pop("atype_seq", None)
         return dec
     if (term, tuple(pos_codes or ())) in C_SUPPRESS:
         dec["atype"] = None; dec["source"] = None; dec["flags"] = []
         dec["detail"] = ["C类词性同形误标：移除由 UniDic 内容词同形词继承的调号"]
+        dec.pop("atype_seq", None)
         return dec
     if term in E_SKIP_TERMS and not reading and dec.get("source") in ("nhk", "dj", "daijisen"):
         dec["atype"] = None; dec["source"] = None; dec["flags"] = []
         dec["detail"] = ["E类：NHK orth为空条目与 Jitendex 词义/词性不符，跳过"]
+        dec.pop("atype_seq", None)
         return dec
     return dec

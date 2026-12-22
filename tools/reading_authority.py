@@ -215,10 +215,44 @@ def _parse_accent_raws(accents):
             part = _clean_raw_accent(part)
             if not part:
                 continue
-            if "・" in part:
-                continue
             if "（" in part or "(" in part:
                 part = re.sub(r"[（(].*?[）)]", "", part)
+            if "・" in part:
+                # NHK multi-unit notation: segments separated by ・ each carry
+                # their own nucleus (e.g. 自画自賛 ジ＼ガ・ジサン━ = 自画①+自賛⓪).
+                segs = []
+                ok = True
+                for sp in part.split("・"):
+                    sp = _clean_raw_accent(sp)
+                    if "（" in sp or "(" in sp:
+                        sp = re.sub(r"[（(].*?[）)]", "", sp)
+                    if not sp:
+                        ok = False
+                        break
+                    if "＼" in sp:
+                        before = sp.split("＼", 1)[0]
+                        nuc = len(split_morae(to_hira(re.sub(r"[━＼\s]", "", before))))
+                    else:
+                        nuc = 0
+                    kana_seg = norm(re.sub(r"[＼━＼！!？?／/]", "", sp))
+                    if not kana_seg or not is_kana_text(kana_seg):
+                        ok = False
+                        break
+                    segs.append({
+                        "kana": kana_seg,
+                        "mora_len": len(split_morae(kana_seg)),
+                        "nucleus": nuc,
+                    })
+                if ok and len(segs) >= 2:
+                    total_kana = "".join(x["kana"] for x in segs)
+                    out.append({
+                        "kana": total_kana,
+                        "nucleus": segs[0]["nucleus"],
+                        "raw": part,
+                        "segments": segs,
+                        "multi_phrase": True,
+                    })
+                continue
             # kana between optional prefix and markers
             # remove trailing markers; keep only kana part
             kana_src = part
@@ -236,7 +270,8 @@ def _parse_accent_raws(accents):
     seen = set()
     res = []
     for x in out:
-        key = (x["kana"], x["nucleus"])
+        key = (x["kana"], x["nucleus"],
+               tuple((s["mora_len"], s["nucleus"]) for s in x.get("segments") or ()))
         if key in seen:
             continue
         seen.add(key)
@@ -523,7 +558,11 @@ def ruby_candidates_for_token(text, spans, ts, te):
                             seg = seg[ln:]
                             break
                 out.append(seg)
-            out.append(rt)
+            if mode == "dedup" and last_rt and rt and last_rt.endswith(rt):
+                # overlapping ruby rt (e.g. １００(ひゃくさい)歳(さい))
+                pass
+            else:
+                out.append(rt)
             last_rt = rt
             p = e
         if p < te:
@@ -679,11 +718,15 @@ class ReadingResolver:
         for e in nhk_entries:
             cands = []
             for a in e.get("accents", []):
+                if a.get("segments"):
+                    continue
                 if eq_read(reading_hira, a["kana"]) or any(eq_read(reading_hira, r) for r in e["reads"]) and eq_read(to_pron(reading_hira), a["kana"]):
                     cands.append(a)
             if not cands:
                 # if reading matches entry reading but accent kana differs only by phonetic
                 for a in e.get("accents", []):
+                    if a.get("segments"):
+                        continue
                     if eq_read(reading_hira, a["kana"]):
                         cands.append(a)
             if cands:

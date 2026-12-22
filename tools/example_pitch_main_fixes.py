@@ -5,9 +5,10 @@ Derived from the fixed Jitendex main pitch edition and the 2026-12-22
 main-dictionary review fix record, cross-checked against local NHK /
 Daijisen / Daijirin / Shinmeikai accent data.  Only entries whose correction
 is valid for the token sense are listed here; homograph or context-rule
-entries (e.g. まま, マス, ポール(name), させる, compound-bound ロール etc.)
+entries (e.g. マス, ポール(name), させる, compound-bound ロール etc.)
 are deliberately excluded so the Utaer sentence rules keep their context
-handling.
+handling.  まま (「儘」, NHK ②) was fixed in the main-dictionary follow-up
+and is explicitly aligned here as well.
 
 Each token override is applied to ``MorphState.accent_raw`` before stage2
 rules; whole-word overrides are consulted by ``_lookup_wholeword`` and are
@@ -24,6 +25,7 @@ TOKEN_OVERRIDES = {
     "とっても": ("とっても", 0, "NHK トッテモ━；主词典 B 类修复"),
     "なんちゃって": ("なんちゃって", 0, "大辞林4/大辞泉 ⓪；主词典 G 类复核"),
     "ひそひそ": ("ひそひそ", 1, "NHK ヒ＼ソヒソ；主词典 B 类修复"),
+    "まま": ("まま", 2, "NHK まま《×儘》（その〜）＝ママ＼②＋大辞林4[2]；主词典追加修复（例句均为「儘」义，非「間々」）"),
     "ふける": ("ふける", 2, "大辞林4「ふける」[2]；主词典 G 类复核（耽る/老ける等）"),
     "ぼんぼん": ("ぼんぼん", 3, "NHK ボンボ＼ン；主词典 B 类修复"),
     "よっぽど": ("よっぽど", 0, "NHK ヨッポド━；主词典 B 类修复"),

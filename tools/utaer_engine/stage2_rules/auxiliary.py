@@ -127,7 +127,10 @@ class AuxTaTeShiftRule(Rule):
             return False
         unit = _find_unit(morphs, i)
         nuc = _nucleus(morphs, unit, end_idx=i - 1)
-        return nuc > 0
+        if unit is None or nuc <= 0:
+            return False
+        n1 = sum(morphs[k].mora_count for k in range(unit.start, i))
+        return nuc == n1
 
     def apply(self, morphs: MorphList, i: int) -> None:
         morph = morphs[i]
@@ -176,7 +179,10 @@ class AuxContinuativeShiftRule(Rule):
             return False
         unit = _find_unit(morphs, i)
         nuc = _nucleus(morphs, unit, end_idx=i)
-        return nuc > 1
+        if unit is None or nuc <= 1:
+            return False
+        n1 = sum(morphs[k].mora_count for k in range(unit.start, i + 1))
+        return nuc == n1
 
     def apply(self, morphs: MorphList, i: int) -> None:
         morph = morphs[i]
@@ -634,3 +640,133 @@ class SugiruRule(Rule):
         )
         morphs.add_report(self, (unit_start, i), logic,
                           morphs.render_range(unit_start, i))
+
+class SuffixTachiRule(Rule):
+    """接尾辞「たち／達」：前部が平板式なら接合部（前部末）に下降点を挿入。
+
+    用户确认（2026-12-22）：「たち」が接尾辞のとき、前部が平板語なら
+    わたし↓たち のように下降点を立てる（NHK わたしたち ワタシ＼タチ[3]、
+    こどもたち コドモ＼タチ[3] と同型）。前部が起伏式なら前部の核を保持し、
+    新たな核は追加しない（丸田さんたち → マルタ＼サンタチ 等）。
+
+    UniDic は「たち」を接尾辞 C3 とし、単純な名詞＋たちは R-COMPOUND-C3 で
+    前部末核が入るが、代名詞（わたし／あなた等）や連体詞修飾・既に accent が
+    確定した前部では C 規則が働かず、平板のまま残ることがある。本規則は
+    それらを補完する。
+    """
+
+    rule_id = "R-SUF-TACHI"
+    name = "接尾辞たち・前部平板時の下降点"
+    source_ref = ("用户确认（2026-12-22：たち接尾辞、前部平板なら わたし↓たち）"
+                  "＋NHK わたしたち ワタシ＼タチ[3]／こどもたち コドモ＼タチ[3]")
+    priority = 240
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.pos_head != "接尾辞":
+            return False
+        if morph.lemma != "達" and morph.morph not in ("たち", "達"):
+            return False
+        if mora_util.strip_brackets(morph.pron) != "タチ":
+            return False
+        prev = morphs[i - 1]
+        if prev.is_symbol or prev.pos_head not in ("名詞", "代名詞", "接尾辞"):
+            return False
+        if prev.mora_count <= 0 or prev.accent is None:
+            return False
+        _start, n1, nucleus = _front_unit_stats(morphs, i)
+        if nucleus != 0:
+            return False
+        return n1 > 0
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        prev = morphs[i - 1]
+        start, n1, _nucleus = _front_unit_stats(morphs, i)
+        prev.accent = prev.mora_count
+        morph.accent = 0
+        prev.derived_by = morph.derived_by = self.rule_id
+        logic = (
+            f"接尾辞「{morph.morph}」（〜タチ）の前部（{n1}拍）が平板式 → "
+            "用户确认（2026-12-22）により前部末尾に下降点を挿入"
+            "（例 わたし↓たち；前部が起伏式なら既存核を保持）"
+        )
+        morphs.add_report(self, (start, i), logic,
+                          morphs.render_range(start, i))
+
+class AuxPassiveRule(Rule):
+    """受身（れる・られる）：原形の平板/起伏を保存し、起伏式は総拍数−1へ。
+
+    用户确认（2026-12-22）：動詞受身形は原形が平板なら平板、起伏式なら非平板。
+    例：見る① → 見られる みられ＼る③（4拍−1）、見られ みら＼れ②（3拍−1）、
+    見られて みら＼れて②。食べる② → 食べられる④・食べられ③・食べられて③。
+    来る① → 来られる③・来られ②・来られて②。着る⓪ → 着られる━（平板）。
+
+    UniDic F3 は前部1拍語（見る 等）で M4 により前部核が消えると平板化し、
+    カ変 来る は前部尾高として核を保持するため誤る。本规则在 R-PART-KIFUKU
+    より前に受身形を直接定式化する。連用形（られ/れ）は既存の
+    R-AUX-RENYO / R-AUX-TA-TE の核前移に合わせ、あらかじめ「語幹末＝総拍数」に
+    置く（これらの规则が −1 する）。サ変名詞＋さ＋れる は R-PART-KIFUKU の
+    F3 分岐で名詞核保持するため対象外。
+    """
+
+    rule_id = "R-AUX-PASSIVE"
+    name = "受身形れる・られる（原形の平板/起伏保存）"
+    source_ref = ("用户确认（2026-12-22：見られる3・見られ2・見られて2）"
+                  "＋NHK Ⅲ-2 2. 式保存型（れる・られる）")
+    priority = 215
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.pos_head != "助動詞" or morph.lemma not in ("れる", "られる"):
+            return False
+        prev = morphs[i - 1]
+        if prev.pos_head != "動詞" or prev.accent is None:
+            return False
+        # サ変名詞＋さ＋れる/られる は F3 の名詞核保持分岐へ
+        if (i >= 2 and mora_util.strip_brackets(prev.pron) == "サ"
+                and morphs[i - 2].pos_head == "名詞"):
+            return False
+        main, _ = parse_accent_value(prev.accent_raw)
+        if main is None:
+            return False
+        return True
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        prev = morphs[i - 1]
+        unit_start, n_front, _nuc = _front_unit_stats(morphs, i)
+        base_main, _ = parse_accent_value(prev.accent_raw)
+        pron = mora_util.strip_brackets(morph.pron)
+        aux_m = morph.mora_count
+        full_form = pron.endswith("ル")
+        if base_main == 0:
+            total = 0
+            why = "原形が平板式 → 全体平板（式保存）"
+        else:
+            if full_form:
+                total = n_front + aux_m - 1
+                why = f"原形が起伏式 → 終止/連体形 総拍数−1（{n_front}+{aux_m}−1={total}）"
+            else:
+                total = n_front + aux_m
+                why = (f"原形が起伏式 → 連用形は語幹末＝総拍数（{n_front}+{aux_m}）"
+                       "に置き、て/た・句尾規則で−1")
+        _place_unit_total(morphs, unit_start, i, total)
+        prev.derived_by = morph.derived_by = self.rule_id
+        logic = (
+            f"動詞「{prev.morph}」＋受身「{morph.morph}」：{why}"
+            "（用户确认：見られる3・見られ2・見られて2）"
+        )
+        morphs.add_report(self, (unit_start, i), logic,
+                          morphs.render_range(unit_start, i))
+

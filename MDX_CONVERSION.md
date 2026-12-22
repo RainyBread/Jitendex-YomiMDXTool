@@ -154,7 +154,8 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
 - **词头音调核序号**（`tools/accent_core.py`、`tools/update_mdx_accent.py`）：
   在词头后加空格并追加 `⓪/①/②/③…`（`<span class="pitch-accent">`，CSS
   `font-weight: normal; font-size/font-family: inherit`，位置由 `style.css`
-  与 MDD `\style.css` 提供）。
+  与 MDD `\style.css` 提供）；NHK 多单位音调在同一 span 内以 `・` 分隔
+  （如 自画自賛 `①・⓪`），全段平板归并为 `⓪`。
   - 第一权威：UniDic（unidic-cwj-202512）单 token 完全匹配（表记形与读音均与
     词条一致）时的 `aType` 首值；
   - 回退：NHK 日本語発音アクセント新辞典 / デジタル大辞泉 的同词条精确检索
@@ -176,7 +177,8 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
     复核（13 条改值/拆分、61 条维持、2 条无更高权威维持 UniDic）；
   - 冲突取 NHK 并记入审核明细；无读音的纯词头按表记唯一匹配；
   - 所有 433,088 个唯一词头（660,932 处含假名副本）均走过流程：
-    **126,142** 个唯一词头成功追加音调序号（含副本 **225,959** 处），其余保持原样。
+    第四轮修复后 **135,455** 个唯一（表记,读音）对带音调（含副本 **244,490** 处），
+    其余保持原样。
   - 结构校验：572,514 条检索键集合不变；除 headword 外正文/链接逐字节不变；
     headword 拆分前后的词形文本与读音（平假名归一化）100% 一致，无 `rt==base`
     冗余；MDD 250 个资源（含新 `\style.css`）。
@@ -186,11 +188,36 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
     漏标 270+`ごゆっくり`）、E（纯假名 NHK 漏标 3,128；排除 8 条同音异义/词性
     不符项）、F（规则词条 3）、G（大辞泉待核 76 复核）；详见
     `reports/主词典音调修复记录.md`、`reports/主词典音调修复记录.csv` 与 `reports/主词典音调修复记录_第二轮.csv`。
+  - **2026-12-22 追加复核**：`まま`（保持原样/状态，儘）按 NHK「まま《×儘》（その〜）」ママ＼② ＋ 大辞林4[2] 由①改②；
+    `イクラ`（俄语借词，鲑鱼卵）按 NHK イクラ━⓪ 保持⓪并在 `main_pitch_fixes.py` 显式锁定。相对修复前仅 `まま`
+    一条词头变化（①→②）；追加明细见 `reports/主词典音调修复记录_第三轮.csv`。
+  - **2026-12-22 第四轮修复（全量）**：依据 `reports/主词典音调第四轮筛查报告.md` 与
+    问题清单，新增/修正共 **18,531 处新增、366 处改值、0 处移除**：
+    A1 形容词ク/シク活用形误标 20、A2 活用形漏标 6、A3 原形漏标 13（`tools/extract_nhk_adj_forms.py`
+    提取 NHK con_table → `--adj-forms` 自动读取）；B 受身形漏标 45（原形平板→平板，
+    起伏→总拍数−1，`報われる` 仍按 NHK 整词⓪）；C NHK 多单位 `multi_phrase` 1,081 条
+    （missing 831：589 条多单位 `①・⓪` 式 +242 条全段平板⓪；原 166 条多单位已有单值
+    按 NHK 首选改写/确认；flat_ok 82 保持；九牛の一毛/首相官邸 2 条改⓪）；D1 数词误配 11、
+    D2 漏标 55（其中 `２４時間`/`二十四時間` 与 C 重叠，按 NHK `①・②`）、D3 表记差异
+    176 漏标全部补齐（`一着`④ 随 D1、`第１/２次世界大戦` `①・④` 随 C；8 组不一致中
+    4 组消解、4 组按词义/NHK 保留）；E `ああ`（感動詞）⓪→①（`もう` 单条仍保留⓪）；
+    F 同记录表记变体唯一音调组 8,486 行全部处理（8,443 与建议一致，43 随其他修正同步），
+    同组兄弟音调冲突的 116 行（114 个唯一表记/读音）保留待核；G 假名候选未批量套用
+    （614 个因 F/A/D 等获得音调，704 个仍留候选）。实现：`accent_core.py` 新增
+    `_adjective_form_fallback()` / `_passive_form_fallback()` / `_numeral_fallback()` /
+    `_multi_phrase_fallback()`，`main_pitch_fixes.py` 登记 D1/E 覆盖，`update_mdx_accent.py`
+    新增多单位渲染 `format_accent()` 与 D3/F 后处理 `fill_variant_accents()`（按
+    读音+POS 主类+释义分组传播，冲突组不改）。校验：572,514 记录/660,932 词头出现，
+    非词头正文 0 差异，拍数越界 0 条；明细见 `reports/主词典音调第四轮修复报告.md`
+    与 `reports/主词典音调第四轮修复记录.csv`。第四轮成品 MDX **52,239,897 字节**，
+    SHA-256 `0246054ebd451b20b0ba4d3281f872c8509c23ce6a1e314f42e4d0472c853168`；
+    MDD 4,882,036 字节，SHA-256 `ea56c98cdbd06605fb35723f335a53c1cfaf624b5c5a814c1c85fea19b5a2f96`。
 - **音调审核明细**（不入库）：`reports/after_accent/音调审核明细.md` 与
-  `reports/after_accent/音调审核明细.csv`，仅收录有疑点词条（24,096 条）：
-  - 冲突：UniDic vs NHK 585、NHK vs 大辞泉 414、UniDic vs 大辞泉 1,141；
-  - 多候选：词典多候选 13,694（含跨条目）；UniDic `aType` 多值 14,709；
-  - 模糊读音匹配 1,952；无读音仅表记匹配 1,428；仅許容 5。
+  `reports/after_accent/音调审核明细.csv`，仅收录有疑点词条（25,294 条）：
+  - 冲突：UniDic vs NHK 583、NHK vs 大辞泉 413、UniDic vs 大辞泉 1,140；
+  - 多候选：词典多候选 13,694（含跨条目）；UniDic `aType` 多值 14,714；
+  - 模糊读音匹配 1,952；无读音仅表记匹配 1,428；仅許容 5；
+  - 第四轮规则：NHK 多单位 1,081、数词权威 55、受身形 45、形容词 con_table 39。
   - CSV 列：表記、读音、判定音调、来源、疑点类型、UniDic、NHK、大辞泉、说明。
   权威顺序：UniDic 完全匹配 + 音调词典精确匹配为第一权威；冲突时显示取 NHK
   （音调辞书），并在明细中给出双方原值。
@@ -215,7 +242,7 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
 ### 3. Jitendex例句词典（全句音调版）——Utaer 文档（NHK 规则）校正版
 
 成品：`fixed/Jitendex例句词典（全句音调版）/`（不覆盖基础例句词典；
-`Jitendex例句词典（全句音调版）.mdx` 6.96 MB（6,965,005 字节），`.mdd` 仅样式）。
+`Jitendex例句词典（全句音调版）.mdx` 6.96 MB（6,957,117 字节），`.mdd` 仅样式）。
 
 - **引擎与第一权威**：纳入本地 Utaer 项目的确定性规则引擎
   (`tools/utaer_engine/`，MIT，原项目 WSL `~/Utaer`)，以
@@ -229,8 +256,8 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
   支持 NHK/大辞林同词条多读音用 ruby 消歧、复合词跨词条读音校验、
   连浊/促音变、形容词与动词活用形校验；UniDic 与权威冲突时（如「琴」ごと→こと、
   「下品」げぼん→げひん、「闇夜」あんや→やみよ、「早急」さっきゅう→そうきゅう）
-  以权威覆盖并重算音调。共修正 1,369 个 token（ruby+NHK 998、
-  ruby+大辞林 239、ruby 96、ruby+连浊/促音变 30、NHK+大辞林 一致 6）。
+  以权威覆盖并重算音调。共修正 1,308 个 token（ruby+NHK 835、
+  ruby+大辞林 226、ruby_authority 129、ruby 93、ruby+连浊/促音变 19、NHK+大辞林 一致 6）。
   全部读音修正记录见 `reports/after_example_tuning/例句读音修正表.csv`。
 - **Utaer 文档补正规则**（本次新增/加强，均有规则书或 UnivDic 手册出处）：
   - 付属語连链：助詞之后若再接助詞/助動詞，NHK Ⅲ-1 1.1※ 要求在
@@ -289,18 +316,34 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
     置かないよう修正。
 - **主词典修复对齐（2026-12-22 二轮）**：将主词典复核修复（B/E/G/A 类）中
   已由本机 NHK/大辞泉/大辞林/新明解确认的单词调型同步到例句引擎
-  （`tools/example_pitch_main_fixes.py`，37 个词条级 override + POS 级区分 +
+  （`tools/example_pitch_main_fixes.py`，36 个词条级 override + POS 级区分 +
   5 个 D 类整词 override）；同形异义/句法语境不明确者不套用
-  （如 ああ 感動詞①/副詞⓪、たった 仅副词⓪；まま・マス・ポール(人名)・
-  させる・ロール等保持原规则）。共 131 条例句的音调层发生变化
+  （如 ああ 感動詞①/副詞⓪、たった 仅副词⓪；マス・ポール(人名)・
+  させる・ロール等保持原规则；追加复核已把 まま② 纳入对齐）。共 131 条例句的音调层发生变化
   （含 6 条源 ruby 读音修正，如 行った→おこなった 等）。
+- **2026-12-22 追加复核**：
+  - `これら` 按 NHK これら（コレ＼ラ）② ＋ 大辞林 これら[2]；修复 reading-only NHK 查找中
+    平假名/片假名同音异形混淆（`これら`② 与 `コレラ［医学］`①），101 条例句均改为②；
+    同时阻止 `おんどりゃ` 中 `おん`→`オン`、`パシら…` 中 `らさ`→`ラサ［地名］` 两条误配；
+  - 新增接尾辞 `R-SUF-TACHI`：`たち／達` 前部为平板式时插入下降点（わたし↓たち、
+    野生の動物↓たち、お客さん↓たち）；前部起伏式保持既有核（丸田さんたち、参加者たち）；
+    全量命中 156 token（155 条例句）；规则总数 54 条（含本轮新增 R-AUX-PASSIVE）；
+  - **2026-12-22 第三轮追加复核**：新增受身规则 `R-AUX-PASSIVE`（見られる③／見られ②／
+    見られて②；原形平板→平板、起伏→非平板）；例句 ruby 与音调读音一致性全库复核
+    （130 余条 ruby 读音覆盖、疑问/错误源 ruby 例外表）；数词权威合并与 NHK Ⅱ 读法回退
+    （４時→よじ、２人→ふたり、一本→いっぽん、八番→はちばん、六対→ろくつい、一ヶ月→
+    いっかげつ、100円→ひゃくえん 等，全量 2,829 个数词 token 覆盖）；形容词ク活用/シク活用
+    活用形音调（NHK con_table：つよく①・うまく①・美しく③・なつかしく③・おいしく⓪・
+    注意深く④ 等，含复合形容词）；`もう` 语境 0/1（再来/另一个→0、已经/将要→1）；
+    假定形 `ば` 前必有下降点（全量 722 例 0 例外）；连续 H 之间无 `↓` 全库不变量
+    （26,076 句 0 违例）；`本の`、`すべて＋無`、人名＋職称、NHK 多单位条目（自画自賛）等。
 - **规则复查与登录**：复查 NHK Ⅰ/Ⅱ/Ⅲ 规则书、UniDic 手冊 表9–12 与新明解
   アクセント辞典 法则0–99，全部规则对应关系登录于
-  `tools/utaer_engine/RULE_REGISTRY.md`（52 条引擎规则 + 100 条新明解法则）；
+  `tools/utaer_engine/RULE_REGISTRY.md`（54 条引擎规则 + 100 条新明解法则）；
   自主校验脚本 `reports/_self_check_pitch.py` 生成 `reports/例句音调自主校验.md`
-  （129 条代表用例通过、全量 26,076 句 0 异常/0 拍数越界）。
-- **全句音调标记**：137,017 个音调单位（平板 49,203、单核 86,096、
-  单位内多核 1,718——后者多为 NHK 允许的付属語叠加如「でしょう」，
+  （208 条代表用例通过、全量 26,076 句 0 异常/0 拍数越界）。
+- **全句音调标记**：136,934 个音调单位（平板 49,507、单核 85,829、
+  单位内多核 1,598——后者多为 NHK 允许的付属語叠加如「でしょう」，
   全部入审核清单）；645 个标点独立显示；13 个无读音未知文本单位
   （英文/符号）仅保留原文本。
 - **`┐` 下降线渲染**：每个句子级音调组输出
@@ -313,8 +356,8 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
   `label.pitch-toggle`、`.pitch-body` 或 `pitch-off` 等开关结构）；样式打入
   `\style.css` 与 `style.css`，MDD 中 CSS 与外部 `style.css` 一致。
 - **审核清单**（不入库，本地生成）：`reports/after_example_tuning/例句音调审核清单.md`
-  与 `.csv`（3,883 条单位，分类：单位内多核 1,718、规则口径待核（用户确认/未载）
-  1,707、读音/调型修正待复核 433、词典调型不一致 24、未知词/语种倾向兜底 22）。
+  与 `.csv`（3,675 条单位，分类：规则口径待核（用户确认/未载）1,701、单位内多核 1,598、
+  读音/调型修正待复核 348、词典调型不一致 23、未知词/语种倾向兜底 22）。
   完整统计与读音修正示例见 `reports/example_pitch_stats.md`。
 
 ### 4. 数据来源与许可
@@ -331,18 +374,22 @@ python mdfix.py rename --dry-run "E:\MyStorage\JapaneseDicts\Jitendex-ZH\fixed"
 ```bat
 cd /d "E:\MyStorage\JapaneseDicts\Jitendex-ZH"
 
-:: 1) 音调词典缓存（NHK + 大辞泉，只读）
+:: 1) 音调词典缓存（NHK + 大辞泉，只读）及 NHK 形容词 con_table 缓存
 python -X utf8 tools\accent_sources.py ^
   --nhk "E:\MyStorage\JapaneseDicts\MyDicts\2-音调\NHK 日本語発音アクセント新辞典\NHK 日本語発音アクセント新辞典.mdx" ^
   --daijisen "E:\MyStorage\JapaneseDicts\MyDicts\5-日日\大辞泉_无音频\大辞泉.mdx" ^
   --out reports\accent_db.pkl
+python -X utf8 tools\extract_nhk_adj_forms.py ^
+  --nhk "E:\MyStorage\JapaneseDicts\MyDicts\2-音调\NHK 日本語発音アクセント新辞典\NHK 日本語発音アクセント新辞典.mdx" ^
+  --out reports\nhk_adj_forms.pkl
 
 :: 2) 主词典音调版 + 审核明细
 python -X utf8 tools\update_mdx_accent.py ^
   --input-mdx "fixed\Jitendex.org [2026-08-11] 中文版 全库校订去重版\Jitendex.org [2026-08-11] 中文版 全库校订去重版.mdx" ^
   --out-dir "fixed\Jitendex.org [2026-08-11] 中文版 全库校订去重版（音调版）" ^
   --title "Jitendex.org [2026-08-11] 中文版 全库校订去重版（音调版）" ^
-  --accent-db reports\accent_db.pkl --jf third_party\JmdictFurigana\JmdictFurigana.json ^
+  --accent-db reports\accent_db.pkl --adj-forms reports\nhk_adj_forms.pkl ^
+  --jf third_party\JmdictFurigana\JmdictFurigana.json ^
   --unidic "E:\MyStorage\JapaneseDicts\unidic-cwj-202512" --mecabrc "E:\MyStorage\JapaneseDicts\Touitsu\data\mecabrc" ^
   --media-root "jitendex-yomitan-zh-full-review-dedup-20260927\jitendex" ^
   --style tools\assets\style.css --attribution tools\assets\ATTRIBUTION.md ^
@@ -438,11 +485,13 @@ python -X utf8 tools\build_example_pitch_dict.py --source jitendex-yomitan-zh-fu
    - です・なの・終助詞/助動詞連続：来ないのですが／お会いしたかったのですが
      （で↓す＝デ＼ス）、反対なの（な↓の）、過ご↓したのよ、食↓べたので、
      知られない0・守らせない4 保持；
+   - これら/接尾辞たち：これら②・これらは②・わたしたち（わたし↓たち）3・
+     野生の動物たちが8・お客さんたちが4；前部起伏式（丸田さんたち）保持既有核；
    - 反例：いた/したい/せいか/アイだ/持って/ことに/ここに/なさいます 等不得误合并。
 2. 确认旧用例不回归（琴 ごと→こと、下品 げぼん→げひん、闇夜 あんや→やみよ、
    早急 さっきゅう→そうきゅう 等）且相似词无新增错误；如发现规则书未载的
-   惯例，按「用户确认」记录并列入审核清单。当前回归结果为 111 核心断言、
-   9 反例、249 相似词，全部通过；自主校验见 `reports/例句音调自主校验.md`
+   惯例，按「用户确认」记录并列入审核清单。当前回归结果为 116 核心断言、
+   9 反例、263 相似词，全部通过；自主校验见 `reports/例句音调自主校验.md`
    （规则注册完整性 + 全量例句异常/拍数越界检查 + NHK 单词直照差异候选）。
 
 ### 4. 全量重建与产物校验

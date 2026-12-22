@@ -14,6 +14,12 @@ surface index when UniDic has an exact token, so UniDic-vs-NHK conflicts for
 plain kana headwords are resolved in favour of NHK.  An out-of-range UniDic
 aType may fall back to NHK via the UniDic lemma orthography (same reading).
 
+Round-4 additions: NHK adjective con_table (ク/シク活用, --adj-forms),
+passive verb rule, numeral authority fallback, NHK multi-unit accents
+(rendered in one span as ①・⓪; all-heiban units collapse to ⓪), plus a
+post-pass propagating unambiguous accents to numeral orthography variants
+and same-record variant spellings (D3/F; gloss/POS-aware, conflicts left).
+
 Also writes an audit report (only doubtful cases) under --audit-dir.
 
 Usage:
@@ -37,6 +43,7 @@ import re
 import shutil
 import sys
 import time
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -50,6 +57,11 @@ import yomitan2mdx as y2m  # noqa: E402
 ABOUT_KEY = y2m.ABOUT_KEY
 HW_RE = re.compile(r'(<div class="headword">)(.*?)(</div>)')
 RUBY_RE = re.compile(r"^<ruby>(.*?)<rt>(.*?)</rt></ruby>$", re.S)
+RUBY_INNER_RE = re.compile(r"<ruby>(.*?)<rt>(.*?)</rt></ruby>", re.S)
+PITCH_SPAN_RE = re.compile(r'\s*<span class="pitch-accent">([^<]*)</span>')
+VARIANT_LABELS = ["优先词形", "罕用词形", "不规则词形", "借字", "假名",
+                  "旧字体", "★", "＊", "废弃读音", "词形"]
+VARIANT_POS_SKIP = {"uk", "rare", "arch", "obs", "sens", "abbr", "yoji", "id", "exp"}
 
 PITCH_CSS = """
 /* ---- accent-edition additions ----------------------------------------- */
@@ -79,6 +91,14 @@ def circled(n):
     if 36 <= n <= 50:
         return chr(0x32b1 + n - 36)
     return "(%d)" % n
+
+
+def format_accent(dec):
+    """Render a decision: ① for single-unit, ①・⓪ for NHK multi-unit."""
+    seq = dec.get("atype_seq")
+    if seq and len(seq) > 1:
+        return "・".join(circled(n) for n in seq)
+    return circled(dec.get("atype"))
 
 
 def fmt_unidic(dec):
@@ -113,7 +133,7 @@ def write_audit(audit_dir, engine, stats):
         for dec in flagged:
             w.writerow([
                 dec["term"], dec["reading"],
-                circled(dec["atype"]) if dec["atype"] is not None else "（无）",
+                format_accent(dec) if dec["atype"] is not None else "（无）",
                 dec.get("source") or "",
                 "；".join(dec["flags"]),
                 fmt_unidic(dec),
@@ -157,6 +177,10 @@ def write_audit(audit_dir, engine, stats):
         "dict_tolerated_only": "仅命中“許容”等非首选音调",
         "unidic_multi_atype": "UniDic aType 为多值（已取首值）",
         "orth_only_match": "词条无读音，按表记匹配音调词典得到唯一音调",
+        "adj_con_table": "NHK 形容词活用形表（con_table）：活用形/原形表记补标或修正",
+        "passive_rule": "受身形规则（原形平板→平板，起伏→总拍数−1）补标",
+        "numeral_authority": "数词/助数词权威索引补标",
+        "nhk_multi_phrase": "NHK 多单位音调（multi_phrase）：同 span 以・分隔（全段平板用⓪）",
     }
     for k, v in cat.most_common():
         lines.append("| `%s` | %d | %s |" % (k, v, meanings.get(k, "")))
@@ -173,7 +197,7 @@ def write_audit(audit_dir, engine, stats):
         for d in rows:
             lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
                 d["term"].replace("|", "\\|"), d["reading"].replace("|", "\\|"),
-                circled(d["atype"]) if d["atype"] is not None else "（无）",
+                format_accent(d) if d["atype"] is not None else "（无）",
                 d.get("source") or "",
                 fmt_unidic(d), fmt_hits(d.get("nhk_hits")), fmt_hits(d.get("dj_hits")),
                 "；".join(d.get("detail") or []).replace("|", "\\|")))
@@ -192,12 +216,186 @@ def write_audit(audit_dir, engine, stats):
         for d in rows[:60]:
             lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
                 d["term"].replace("|", "\\|"), d["reading"].replace("|", "\\|"),
-                circled(d["atype"]) if d["atype"] is not None else "（无）",
+                format_accent(d) if d["atype"] is not None else "（无）",
                 d.get("source") or "", fmt_unidic(d),
                 fmt_hits(d.get("nhk_hits")), fmt_hits(d.get("dj_hits"))))
     with open(md_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return len(flagged), cat, csv_path, md_path
+
+
+def _parse_rendered_inner(inner):
+    """Extract (term, reading, pitch_text) from a rendered headword inner."""
+    pm = PITCH_SPAN_RE.search(inner)
+    pitch = pm.group(1).strip() if pm else None
+    no_pitch = PITCH_SPAN_RE.sub("", inner) if pm else inner
+    term = RUBY_INNER_RE.sub(lambda mm: mm.group(1), no_pitch)
+    term = html.unescape(re.sub(r"<[^>]+>", "", term)).strip()
+    has_ruby = bool(RUBY_INNER_RE.search(no_pitch))
+    if has_ruby:
+        rd = RUBY_INNER_RE.sub(lambda mm: mm.group(2), no_pitch)
+        rd = html.unescape(re.sub(r"<[^>]+>", "", rd)).strip()
+    else:
+        rd = ""
+    return term, rd, pitch
+
+
+def _norm_variant_gloss(s):
+    s = s or ""
+    for w in VARIANT_LABELS:
+        s = s.replace(w, " ")
+    return re.sub(r"\s+", " ", s).strip()[:60]
+
+
+def _norm_surf_digit(s):
+    """Same normalization as the round-4 D3 screen: NFKC + digits->kanji + ヶ."""
+    s = unicodedata.normalize("NFKC", s or "")
+    kan = "〇一二三四五六七八九"
+    for i, ch in enumerate("0123456789"):
+        s = s.replace(ch, kan[i])
+    return re.sub(r"[ヶヵ箇]", "か", s)
+
+
+def fill_variant_accents(new_records):
+    """Propagate accents from annotated sibling spellings (round-4 D3/F).
+
+    D3: numeral orthography variants (１時間/一時間 etc.) sharing the same
+        normalized surface + reading and a unique annotated accent.
+    F : same-record, same-reading, same-POS-class and same-gloss variant
+        spellings where at least one sibling is annotated and the annotated
+        siblings agree on a single pitch.  Groups with conflicting sibling
+        pitches are left unchanged.
+    """
+    sep = y2m.MULTI_ARTICLE_SEP
+    # ---- D3: numeral orthography variants ----
+    num_groups = {}  # (norm_term, reading) -> [terms, pitch_values, missing_terms]
+    for rec_key, rec_html in new_records.items():
+        if rec_key == ABOUT_KEY or '<div class="headword">' not in rec_html:
+            continue
+        parts = rec_html.split(sep) if sep in rec_html else (rec_html,)
+        for part in parts:
+            m = HW_RE.search(part)
+            if not m:
+                continue
+            term, rd, pitch = _parse_rendered_inner(m.group(2))
+            if not rd:
+                continue
+            nt = _norm_surf_digit(term)
+            if nt == term and not any(c in term for c in "〇一二三四五六七八九十百千万億兆"):
+                continue
+            g = num_groups.get((nt, rd))
+            if g is None:
+                g = num_groups[(nt, rd)] = [set(), set(), set()]
+            g[0].add(term)
+            if pitch:
+                g[1].add(pitch)
+            else:
+                g[2].add(term)
+    num_fill = {}
+    for (nt, rd), (terms, vals, missing) in num_groups.items():
+        if len(terms) >= 2 and len(vals) == 1 and missing:
+            val = next(iter(vals))
+            for t in missing:
+                num_fill[(t, rd)] = val
+
+    # ---- F: variant spellings inside the same record ----
+    variant_suggest = collections.defaultdict(set)
+    variant_conflict = set()
+    for rec_key, rec_html in new_records.items():
+        if rec_key == ABOUT_KEY or '<div class="headword">' not in rec_html:
+            continue
+        parts = rec_html.split(sep) if sep in rec_html else (rec_html,)
+        arts = []
+        for part in parts:
+            m = HW_RE.search(part)
+            if not m:
+                continue
+            inner = m.group(2)
+            term, rd, pitch = _parse_rendered_inner(inner)
+            if pitch is None and rd:
+                # Account for D3 fills that will be applied in the final pass.
+                pitch = num_fill.get((term, rd))
+            tail = part[m.end():]
+            codes = tuple(re.findall(r'data-sc-code="([^"]+)"', tail))
+            pkey = tuple(sorted(set(codes) - VARIANT_POS_SKIP))
+            plain = re.sub(r"<[^>]+>", " ", tail)
+            plain = html.unescape(re.sub(r"\s+", " ", plain)).strip()[:120]
+            ng = _norm_variant_gloss(plain)
+            arts.append((term, rd or term, pitch, pkey, ng))
+        if len(arts) < 2:
+            continue
+        groups = collections.defaultdict(list)
+        for term, rdkey, pitch, pkey, ng in arts:
+            groups[(rdkey, pkey, ng)].append((term, pitch))
+        for (rdkey, pkey, ng), items in groups.items():
+            if len(items) < 2:
+                continue
+            ps = [p for _t, p in items]
+            if not (any(ps) and any(p is None for p in ps)):
+                continue
+            vals = {p for p in ps if p}
+            for t, p in items:
+                if p is None:
+                    tk = (t, rdkey, pkey, ng)
+                    if len(vals) == 1:
+                        variant_suggest[tk].add(next(iter(vals)))
+                    else:
+                        variant_conflict.add(tk)
+
+    variant_fill = {}
+    for tk, vals in variant_suggest.items():
+        if tk in variant_conflict or len(vals) != 1:
+            continue
+        variant_fill[tk] = next(iter(vals))
+
+    # ---- apply fills ----
+    filled_num = filled_var = 0
+    for rec_key, rec_html in list(new_records.items()):
+        if rec_key == ABOUT_KEY or '<div class="headword">' not in rec_html:
+            continue
+        parts = rec_html.split(sep) if sep in rec_html else [rec_html]
+        dirty = False
+        for i, part in enumerate(parts):
+            m = HW_RE.search(part)
+            if not m:
+                continue
+            inner = m.group(2)
+            if PITCH_SPAN_RE.search(inner):
+                continue
+            term, rd, pitch = _parse_rendered_inner(inner)
+            if pitch is not None:
+                continue
+            text = num_fill.get((term, rd)) if rd else None
+            kind = "num" if text else None
+            if not text:
+                tail = part[m.end():]
+                codes = tuple(re.findall(r'data-sc-code="([^"]+)"', tail))
+                pkey = tuple(sorted(set(codes) - VARIANT_POS_SKIP))
+                plain = re.sub(r"<[^>]+>", " ", tail)
+                plain = html.unescape(re.sub(r"\s+", " ", plain)).strip()[:120]
+                ng = _norm_variant_gloss(plain)
+                text = variant_fill.get((term, rd or term, pkey, ng))
+                kind = "var" if text else None
+            if not text:
+                continue
+            new_part = (part[:m.start(2)] + inner +
+                        ' <span class="pitch-accent">%s</span>' % text +
+                        part[m.end(2):])
+            parts[i] = new_part
+            dirty = True
+            if kind == "num":
+                filled_num += 1
+            else:
+                filled_var += 1
+        if dirty:
+            new_records[rec_key] = sep.join(parts)
+    return {
+        "num_fill_keys": len(num_fill),
+        "variant_fill_keys": len(variant_fill),
+        "variant_conflict_keys": len(variant_conflict),
+        "filled_numeral_occurrences": filled_num,
+        "filled_variant_occurrences": filled_var,
+    }
 
 
 def main(argv=None):
@@ -206,6 +404,8 @@ def main(argv=None):
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--title", default="")
     ap.add_argument("--accent-db", required=True)
+    ap.add_argument("--adj-forms", default="",
+                    help="optional NHK adjective con_table pickle (default: nhk_adj_forms.pkl next to --accent-db)")
     ap.add_argument("--jf", default="")
     ap.add_argument("--unidic", required=True)
     ap.add_argument("--mecabrc", required=True)
@@ -223,7 +423,8 @@ def main(argv=None):
         return 2
     os.makedirs(out_dir, exist_ok=True)
 
-    engine = AccentEngine(args.accent_db, args.unidic, args.mecabrc)
+    engine = AccentEngine(args.accent_db, args.unidic, args.mecabrc,
+                          adj_forms_pickle=args.adj_forms or None)
     splitter = FuriganaSplitter(args.jf or None)
     print("engine ready (nhk=%d dj=%d, jf=%d) %.1fs" % (
         len(engine.db.get("nhk", {})), len(engine.db.get("dj", {})), len(splitter.jf), time.time() - t0), flush=True)
@@ -313,7 +514,7 @@ def main(argv=None):
                     new = inner
                     stats["split_kept"] += 1
                 if dec["atype"] is not None:
-                    new += ' <span class="pitch-accent">%s</span>' % circled(dec["atype"])
+                    new += ' <span class="pitch-accent">%s</span>' % format_accent(dec)
                     stats["accent_num_ruby"] += 1
                 else:
                     stats["no_accent_ruby"] += 1
@@ -325,7 +526,7 @@ def main(argv=None):
                                 allow_kana_new=True, allow_honorific_prefix=True,
                                 pos_codes=pos_codes)
             if dec["atype"] is not None:
-                new = inner + ' <span class="pitch-accent">%s</span>' % circled(dec["atype"])
+                new = inner + ' <span class="pitch-accent">%s</span>' % format_accent(dec)
                 stats["accent_num_plain"] += 1
             else:
                 stats["no_accent_plain"] += 1
@@ -350,6 +551,10 @@ def main(argv=None):
             print("  transformed %d/%d records (%.1fs)" % (i + 1, len(records), time.time() - t0), flush=True)
     print("headword occurrences=%d unique inners=%d stats=%s" % (
         stats["headword_occurrences"], len(cache), dict(stats)), flush=True)
+
+    # ---- propagate unambiguous numeral/variant accents (D3/F) ----
+    fill_stats = fill_variant_accents(new_records)
+    print("variant fills: %s" % fill_stats, flush=True)
 
     # ---- about entry / attribution ----
     with open(args.attribution, encoding="utf-8") as f:

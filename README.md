@@ -13,7 +13,9 @@
   - 基础版：`.mdx`（51.9 MB，572,514 条记录）、`.mdd`（4.9 MB，250 个资源）
 - `fixed/Jitendex.org [2026-08-11] 中文版 全库校订去重版（音调版）/`
   - 在基础版上优化词头振假名拆分（按 JmdictFurigana 及对齐规则），
-    并为词头追加音调核序号（⓪/①/②/③…）；所有词头均走过一遍追加流程。
+    并为词头追加音调核序号（⓪/①/②/③…；NHK 多单位音调以 `①・⓪` 同一 span 显示）；
+    所有词头均走过一遍追加流程并完成第四轮全量修复（形容词 con_table、受身形、
+    数词・助数词、NHK 多单位、表记变体传播）。135,455 个唯一（表记,读音）对带音调。
   - 音调审核明细（仅收录有疑点词条）本地生成于
     `reports/after_accent/音调审核明细.md` 与 `.csv`（不入库）。
 - `fixed/Jitendex例句词典/`
@@ -46,15 +48,17 @@
 | `tools/build_capsule_translation.py` | 生成胶囊/提示中文翻译审核表 |
 | `tools/build_english_table.py` | 生成英文界面标记/残留英文审核表 |
 | `tools/accent_sources.py` | 只读解析 NHK 日本語発音アクセント新辞典 / デジタル大辞泉 MDX，导出音调核表缓存 |
-| `tools/accent_core.py` | 音调判定引擎：UniDic 单 token 完全匹配优先，回退音调词典精确检索；含保留假名文字的纯假名 NHK 检索、お/ご 前缀规则与超拍数 lemma 回退；冲突/多候选标记 |
-| `tools/main_pitch_fixes.py` | 主词典音调复核覆盖表（A/C/D/E/F/G 的逐条词典/规则依据与 POS 级覆盖） |
+| `tools/extract_nhk_adj_forms.py` | 只读提取 NHK 形容词 con_table 活用形音调缓存（`reports/nhk_adj_forms.pkl`） |
+| `tools/accent_core.py` | 音调判定引擎：UniDic 单 token 完全匹配优先，回退音调词典精确检索；含纯假名 NHK 检索、お/ご 前缀、形容词 con_table、受身形规则、数词权威与 NHK 多单位音调（`①・⓪`）；冲突/多候选标记 |
+| `tools/main_pitch_fixes.py` | 主词典音调复核覆盖表（A/C/D/E/F/G 与第四轮 D1/E 的逐条词典/规则依据与 POS 级覆盖） |
 | `tools/furigana_split.py` | 词头振假名拆分（JmdictFurigana 位置数据 + DP 对齐回退） |
-| `tools/update_mdx_accent.py` | 音调标注与振假名拆分版 MDX/MDD 生成 + 审核明细输出 |
+| `tools/update_mdx_accent.py` | 音调标注与振假名拆分版 MDX/MDD 生成 + 审核明细 + D3/F 表记变体传播输出 |
 | `tools/reading_authority.py` | 例句读音/音调权威校正（Utaer 文档 NHK 音调资料 > 大辞林 > 例句 ruby）、复合词 ruby 校验、复合词/活用形校验 |
-| `tools/example_pitch_engine.py` | 接入 `tools/utaer_engine/` 的全句音调引擎（读音/整词校正 hook、主词典修复词条调型对齐、句子级 H/L、多下降核/┐ 连体 HTML 渲染，无音调开关） |
-| `tools/example_pitch_main_fixes.py` | 例句音调词典与已修复主词典对齐的精选词条/词性/整词覆盖表（2026-12-22 二轮） |
+| `tools/numeral_authority.py` | 数词读音/アクセント权威索引（NHK/大辞林 数词条目规范化）＋ NHK Ⅱ 数词・助数词读法回退（含 億/兆、日期/时刻、促音/连浊、分=分钟/分数区分） |
+| `tools/example_pitch_engine.py` | 接入 `tools/utaer_engine/` 的全句音调引擎（读音/整词校正 hook、数词权威合并、主词典修复词条调型对齐、NHK 形容词活用形 con_table（ク/シク活用）、`もう` 语境、假定形ば下降点、连续 H 无下降点、假名文字种判别（これら/コレラ）、句子级 H/L、多下降核/┐ 连体 HTML 渲染，无音调开关） |
+| `tools/example_pitch_main_fixes.py` | 例句音调词典与已修复主词典对齐的精选词条/词性/整词覆盖表（2026-12-22 二轮＋追加复核，含 まま②） |
 | `tools/example_pitch_audit.py` | 例句不确定音调条目审核分类（未知词/读音修正/多核/规则口径/词典冲突） |
-| `tools/utaer_engine/` | 从本地 Utaer 项目（MIT）纳入的 NHK 规则引擎；含 Windows fugashi 适配、读音 hook、接頭辞 P1/P2/P4/P6/P13/P14、付属語连链、の例外、なら/なさい/ない類/ましょう/らしい/にくい・やすい/そうだ推量/すぎる 等助動詞规则；规则登录见 `RULE_REGISTRY.md`，详见其 README/LICENSE |
+| `tools/utaer_engine/` | 从本地 Utaer 项目（MIT）纳入的 NHK 规则引擎；含 Windows fugashi 适配、读音 hook、接頭辞 P1/P2/P4/P6/P13/P14、付属語连链、の例外、なら/なさい/ない類/ましょう/らしい/にくい・やすい/そうだ推量/すぎる/接尾辞たち（R-SUF-TACHI）/受身（R-AUX-PASSIVE） 等规则；规则登录见 `RULE_REGISTRY.md`，详见其 README/LICENSE |
 | `tools/pitch_lib.py` | （旧版）Touitsu 音调核逻辑的 Python 移植，保留备查 |
 | `tools/pitch_sentence.py` | （旧版）例句全句音调分析/渲染，已由 `example_pitch_engine.py` 取代 |
 | `tools/example_dict_lib.py` | 例句抽取、去重与样式渲染公共库 |

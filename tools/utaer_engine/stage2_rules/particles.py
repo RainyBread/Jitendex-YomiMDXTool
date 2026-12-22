@@ -603,7 +603,25 @@ class PartKifukuRule(Rule):
                         "前部核保持、付属語直接連続（M=0／です・でし／付属語链尾）"
                     )
         elif f_type == F3:
-            if nucleus == 0:
+            sahen_noun_front = (
+                front.pos_head == "動詞"
+                and mora_util.strip_brackets(front.pron) == "サ"
+                and unit_start < i - 1
+                and any(morphs[k].pos_head == "名詞"
+                        for k in range(unit_start, i - 1))
+            )
+            if sahen_noun_front:
+                # サ変名詞＋さ＋れる/られる（用意される 等）：名詞の固有アクセントを保持。
+                # UniDic は さ を動詞-非自立可能として前部単位に含めるため、F3 の
+                # N1+M 公式で名詞核を消してしまう。用户确认（2026-12-22）：
+                # 用意（ようい①）は 用意されている でも 1 型を保持。
+                morph.accent = 0
+                logic = (
+                    f"「{morph.morph}」结合型 F3@{m1_param}（资料二 表12）→ "
+                    "サ変名詞＋さ＋れる/られる：前部名詞の固有核を保持し、"
+                    "付属語は置平（用户确认 用意されている＝用意①保持）"
+                )
+            elif nucleus == 0:
                 morph.accent = 0
                 logic = (
                     f"「{morph.morph}」结合型 F3@{m1_param}（资料二 表12）→ "

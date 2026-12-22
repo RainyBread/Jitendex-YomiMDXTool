@@ -79,6 +79,20 @@ TITLE_WORDS: frozenset[str] = frozenset({
     "氏", "名人", "博士", "監督", "議員", "教授", "司令官", "大臣", "長官",
 })
 
+#: 人名直後に付く肩書き・職名（NHK Ⅰ複合名詞 2「個人名＋肩書きは複合しない」）。
+#: 先生・社長 等も独立したアクセント単位として扱う（用户确认 2026-12-22：
+#: ハンス先生、先生は3型のまま）。TITLE_WORDS は一般複合の C2 判定用に残し、
+#: 人名判定はこちらを使う。
+PERSON_TITLES: frozenset[str] = TITLE_WORDS | frozenset({
+    "先生", "社長", "部長", "課長", "係長", "室長", "店長", "支店長",
+    "工場長", "校長", "教頭", "院長", "所長", "局長", "署長", "館長",
+    "園長", "知事", "市長", "区長", "町長", "村長", "会長", "副会長",
+    "理事長", "議長", "委員長", "代表", "専務", "常務", "取締役",
+    "首相", "総理", "総理大臣", "内閣総理大臣", "大統領", "牧師",
+    "神父", "医師", "弁護士", "会計士", "選手", "コーチ", "キャプテン",
+    "隊長", "船長", "機長", "夫人", "夫妻",
+})
+
 #: 連濁する後部要素：表層形 → (基本形発音, 濁音形発音)。
 #:
 #: 官方 UniDic-CWJ 2025.12 对「魚」同时收录 サカナ（基本形）与 ザカナ（濁音形，連濁形）。
@@ -160,6 +174,8 @@ def _eligible_pair(morphs: MorphList, i: int) -> bool:
         return False
     if front.pos_head not in FRONT_POS_HEADS or rear.pos_head not in REAR_POS_HEADS:
         return False
+    if getattr(front, "adverbial_noncompound", False):
+        return False                        # 副詞的可能名詞の副詞用法は複合しない
     if _is_rentaishi_modified(morphs, i):
         return False                        # 連体詞修饰的名词不右向复合（用户确认・句8）
     # 前部末要素（〜部 等の助数詞性後部）が控える場合は、その後部との結合を優先する。
@@ -373,7 +389,7 @@ class CompoundNameTitleRule(Rule):
         # NHK Ⅰ 2) の 2 単位例は「高橋名人」のような**名詞性肩書き**（名人・博士…）。
         if rear.pos_head == "接尾辞":
             return False
-        return "人名" in front.pos and rear.morph in TITLE_WORDS
+        return "人名" in front.pos and rear.morph in PERSON_TITLES
 
     def apply(self, morphs: MorphList, i: int) -> None:
         front, rear = morphs[i], morphs[i + 1]

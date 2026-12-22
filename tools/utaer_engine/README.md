@@ -78,8 +78,11 @@ Excluded: `selfcheck.py`, `init.py`, `td_service.py`, `tdmelodic/`,
    - `particle_chain.py`: chain downstep also covers 助動詞だ＋終助詞の
      (反対なの → な↓の, user confirmation 2026-12-22) unless the unit already
      has a nucleus; 知られない0・守らせない4 を維持.
+   - `R-AUX-PASSIVE` (new, 2026-12-22): passive れる/られる 保存型 — citation heiban stays heiban; accented citation becomes non-heiban (見られる 3, 見られ 2, 見られて 2, 来られる 3; 着られる 0). サ変名詞＋さ＋れる keeps the noun nucleus (用意されている 1) via F3 `sahen_noun_front`.
+   - `AuxTaTeShiftRule`/`AuxContinuativeShiftRule` only shift when the current nucleus sits at the auxiliary boundary, avoiding overwriting a noun nucleus.
    - `ExamplePitchEngine` normalizes 未然形-セ stems before passive
      (魅せられる → ミセラレ＼ル → 魅せられた ミセラ＼レタ).
+   - Engine-side post passes (outside stage2): NHK con_table adjective ク/シク活用音调（つよく1・うまく1 等，含复合形容词）; 数词权威合并（NHK/大辞林 + NHK Ⅱ 回退）; `もう` 语境 0/1; 假定形ば下降点; 连续 H 无下降点; example ruby 读音一致性复核; NHK multi-phrase（自画自賛 1+0）; 人名＋職称独立; 副詞可能名詞の非複合化（すべて＋無）.
 
 The rulebook text (`third_party/Utaer-Doc`), UniDic dictionary data and the
 locally consulted 新明解日本語アクセント辞典 第2版 are NOT redistributed here;
