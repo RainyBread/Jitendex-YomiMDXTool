@@ -36,8 +36,11 @@ Excluded: `selfcheck.py`, `init.py`, `td_service.py`, `tdmelodic/`,
    corrections (Utaer 文档 / NHK pitch data > 大辞林 > example ruby) and
    authoritative whole-word lexical units before the rules run.
 3. **`stage2_rules/prefix.py`** (new, local rule): prefix accent combination
-   P1/P2 per UniDic manual §6.7 table 11 (e.g. ご利用 0, おふろ 2,
-   ごゆっくり LHHHL).
+   P1/P2/P4/P6/P13/P14 per UniDic manual §6.7 table 11 (e.g. ご利用 0,
+   おふろ 2, ごゆっくり LHHHL, 各利用 カ＼クリヨー, 再来月 0).  For お/ご
+   prefixes, a 0-type rear stays 0 (お皿 おさら 0; Shinmeikai accent law 92 +
+   user confirmation); NHK/Daijirin whole-word entries still take precedence
+   (お手紙 オテ＼ガミ 2).
 4. **`stage2_rules/particle_chain.py`** (new, local rule): NHK Ⅲ-1 1.1※ /
    Ⅲ-2 / Ⅲ-3 note — a particle/auxiliary followed by another particle/auxiliary
    inserts a downstep at the end of the first attached word unless the unit
@@ -46,15 +49,40 @@ Excluded: `selfcheck.py`, `init.py`, `td_service.py`, `tdmelodic/`,
    (multi-token words / merged lexical words), per NHK Ⅲ-1 2.1; new
    `R-PART-NO-EXCEPTION` keeps the drop for NHK Ⅲ-1 2.1 exceptions (numerals,
    ordinal words, devoiced odaka: 次の/基地の/地下の/よその/一日の/二度の).
-6. **`stage2_rules/auxiliary.py`** (new, local rules): `R-PART-ZU` treats ず
-   like ない (NHK Ⅲ-2 3); `R-AUX-TA-TE` shifts the nucleus one mora earlier
-   for passive/causative auxiliaries + た/て/たら/たり; `R-AUX-RENYO` handles
-   sentence-final continuative forms (守らせて/守らせ 3, 守らせない 4).
-   `conjugation.py` skips M4 handling for auxiliary れる/られる/せる/させる
-   (their inflection is handled by F rules + auxiliary rules). `particle_chain.py`
-   is limited to particle-headed chains so verb auxiliary conjugations follow
-   NHK Ⅲ-2; `ExamplePitchEngine` normalizes 未然形-セ stems before passive
-   (魅せられる → ミセラレ＼ル → 魅せられた ミセラ＼レタ).
+6. **`stage2_rules/auxiliary.py`** (new, local rules):
+   - `R-PART-ZU` treats ず like ない (NHK Ⅲ-2 3);
+   - `R-AUX-TA-TE` shifts the nucleus one mora earlier for passive/causative
+     auxiliaries + た/て/たら/たり; `R-AUX-RENYO` handles sentence-final
+     continuative forms (守らせて/守らせ 3, 守らせない 4);
+   - `R-AUX-NAI-FAMILY` implements NHK Ⅲ-2 3.1/3.2 and Ⅲ-3 1.2 for
+     ない/ないで/なかった/なくて/なければ (見ない ミ＼ナイ, 見なかった ミ＼ナカッタ,
+     行かなかった イカナ＼カッタ, 寒くなかった サム＼ク・ナ＼カッタ);
+   - `R-AUX-NASAI` implements NHK Ⅲ-2 4.1 付属語決定型 〜ナサ＼イ for 命令形
+     なさい (食べなさい タベナサ＼イ LHHHL, 運ばせなさい ハコバセナサ＼イ);
+     `なさる` 連用形（いかがなさいますか）は対象外;
+   - `R-AUX-NIKUI-YASUI`, `R-AUX-TA-FAMILY`, `R-AUX-SOUYOU`, `R-AUX-SUGIRU`
+     implement にくい/やすい, たかった/たくて/たければ, そうだ（推量）,
+     形容詞語幹＋すぎる (all NHK Ⅲ-2/Ⅲ-3);
+   - `conjugation.py`: M4 is skipped for auxiliary れる/られる/せる/させる;
+     M1 ましょう elides the preceding nucleus (NHK 4.1), while 起伏前部＋だろう/
+     でしょう becomes a second accent unit (NHK Ⅲ-2 1.2b); なら is delegated to
+     `R-PART-NARA`.
+   - `particles.py`: new `R-PART-NARA` handles なら/ならば for nouns (accent 1)
+     and verbs/adjectives (下がり目挿入型); `R-PART-RASHII` also covers
+     verb/adjective + らしい; `R-PART-KIFUKU` splits 起伏前部＋です/でし into
+     two units (みそです ミ＼ソ・デ＼ス); new `R-PART-DESU` handles
+     準体助詞の＋です per NHK Ⅲ-1 1.2 (来ないのですが → 来ないの・デ＼スが);
+     `_front_unit_start` follows particle/auxiliary/prefix attachment so front
+     unit nucleus is computed correctly during derivation (過ご↓したのよ、
+     食べたので, 来ないのですが).
+   - `particle_chain.py`: chain downstep also covers 助動詞だ＋終助詞の
+     (反対なの → な↓の, user confirmation 2026-12-22) unless the unit already
+     has a nucleus; 知られない0・守らせない4 を維持.
+   - `ExamplePitchEngine` normalizes 未然形-セ stems before passive
+     (魅せられる → ミセラレ＼ル → 魅せられた ミセラ＼レタ).
 
-The rulebook text (`third_party/Utaer-Doc`) and UniDic dictionary data are NOT
-redistributed here; they remain local read-only references.
+The rulebook text (`third_party/Utaer-Doc`), UniDic dictionary data and the
+locally consulted 新明解日本語アクセント辞典 第2版 are NOT redistributed here;
+they remain local read-only references.  A full rule registry (NHK Ⅰ/Ⅱ/Ⅲ,
+UniDic tables 9–12 and Shinmeikai accent laws 0–99) is in
+[`RULE_REGISTRY.md`](RULE_REGISTRY.md).

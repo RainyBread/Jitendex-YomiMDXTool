@@ -19,11 +19,12 @@
 from __future__ import annotations
 
 import mora_util
-from stage2_rules.base import MorphList, Rule, RulePhase
+from stage2_rules.base import MorphList, Rule, RulePhase, parse_accent_value
 from stage2_rules.particles import (
     F_RULE_FRONT_POS,
     TA_TE_SHORT,
     TA_TE_TARA,
+    _front_unit_start,
     _front_unit_stats,
     _place_unit_total,
 )
@@ -190,3 +191,446 @@ class AuxContinuativeShiftRule(Rule):
             f"核を1拍前へ（{nuc}→{new_nuc}；例 マモラセ＼ル→マモラ＼セ）"
         )
         morphs.add_report(self, (start, i), logic, morphs.render_range(start, i))
+
+
+class NaiFamilyRule(Rule):
+    """動詞・形容詞＋ない類（ない／ないで／なかった／なくて／なければ）。
+
+    规则书依据：NHK Ⅲ-2 3.1「〜ない」（終止形）・3.2「〜ないで」「〜なかった」など、
+    NHK Ⅲ-3 1.2（形容詞＋ない類）。
+
+    - 動詞＋ない（終止形・連体形）：
+      平板式動詞 → 全体平板（モラナイ━）；起伏式動詞 → 接合部に下降核（ノマ＼ナイ）。
+      UniDic の 一段 M4@1（見る→見 を 0 型化）と F3@0 の組み合わせでは
+      見ない・来ない が平板化するため、本规则が元のアクセント型で上書きする。
+    - 動詞＋ないで／なかった／なくて／なければ：
+      平板式動詞 → 付属語の第 1 拍に核（モラナ＼イデ・モラナ＼カッタ・モラナ＼クテ・
+      モラナ＼ケレバ）；起伏式動詞 → 接合部に核（ノマ＼ナイデ・ノマ＼ナカッタ・
+      ノマ＼ナクテ・ノマ＼ナケレバ）。
+    - 形容詞＋ない類：
+      平板式形容詞 → 接合部から 1 拍目（ナ）に核（アマクナ＼イ・アマクナ＼カッタ…）；
+      起伏式形容詞 → 前部核を保持し、ない類を第 2 アクセント単位（ウ＼マク・ナ＼イ）。
+
+    注意：前接が助動詞（〜させない・〜られない・〜たくない 等）の場合は従来の
+    F 规则／助動詞规则に委ねる（用户确认済みの 知られない0・守らせない4 等を保存）。
+    """
+
+    rule_id = "R-AUX-NAI-FAMILY"
+    name = "ない類接続（ない・ないで・なかった・なくて・なければ）"
+    source_ref = ("NHK Ⅲ-2 3.1/3.2（ない／ないで・なかった・なくて・なければ）"
+                  "＋NHK Ⅲ-3 1.2（形容詞＋ない類）")
+    priority = 290
+    phase = RulePhase.DERIVATION
+
+    @staticmethod
+    def _is_rising(token) -> bool:
+        main, _ = parse_accent_value(token.accent_raw)
+        if main is not None:
+            return main > 0
+        return bool(token.accent and token.accent > 0)
+
+    @staticmethod
+    def _tail_index(morphs: MorphList, i: int, surface: str) -> int | None:
+        if i + 1 >= len(morphs):
+            return None
+        nxt = morphs[i + 1]
+        if nxt.claimed or nxt.accent is not None:
+            return None
+        if surface == "なかっ":
+            if nxt.morph in ("た", "だ") and nxt.pos_head == "助動詞":
+                return i + 1
+        elif surface == "なけれ":
+            if nxt.morph == "ば" and nxt.pos_head == "助詞":
+                return i + 1
+        elif surface == "なく":
+            if nxt.morph in ("て", "で") and nxt.pos_head in ("助詞", "助動詞"):
+                return i + 1
+        elif surface in ("ない", "無い"):
+            if nxt.morph == "で" and nxt.pos_head in ("助詞", "助動詞"):
+                return i + 1
+        return None
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.lemma not in ("ない", "無い"):
+            return False
+        if morph.pos_head not in ("助動詞", "形容詞"):
+            return False
+        prev = morphs[i - 1]
+        if prev.pos_head not in ("動詞", "形容詞"):
+            return False
+        if prev.accent is None:
+            return False
+        if morph.morph in ("なかっ", "なけれ", "なく"):
+            return self._tail_index(morphs, i, morph.morph) is not None
+        return morph.morph in ("ない", "無い")
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        surface = morph.morph
+        tail_i = self._tail_index(morphs, i, surface)
+        end = tail_i if tail_i is not None else i
+        prev = morphs[i - 1]
+        unit_start = _front_unit_start(morphs, i)
+        front_morae = sum(morphs[k].mora_count for k in range(unit_start, i))
+        rising = self._is_rising(prev)
+        is_adj = prev.pos_head == "形容詞"
+        terminal_only = surface in ("ない", "無い") and tail_i is None
+
+        if is_adj and rising:
+            # 起伏式形容詞：前部核保持、ない類は第2単位（第1拍に核）
+            morph.accent = 1
+            morph.new_unit = True
+            morph.derived_by = self.rule_id
+            if tail_i is not None:
+                tail = morphs[tail_i]
+                tail.accent = 0
+                tail.claimed = True
+                tail.derived_by = self.rule_id
+            logic = (
+                f"起伏式形容詞「{prev.morph}」＋「{morph.morph}」：前部核保持、"
+                "ない類を第2アクセント単位（NHK Ⅲ-3 1.2 ウ＼マク・ナ＼イ）"
+            )
+            result = (
+                morphs.render_range(unit_start, i - 1)
+                + "・" + morphs.render_range(i, end)
+            )
+            morphs.add_report(self, (unit_start, end), logic, result)
+            return
+
+        if not rising:
+            total = 0 if (terminal_only and not is_adj) else front_morae + 1
+            form = "全体平板（モラナイ━）" if total == 0 else (
+                f"N1 + 1（{front_morae} + 1 = {total}；付属語第1拍に核）"
+            )
+        else:
+            total = front_morae
+            form = f"N1（{total}；接合部に核）"
+        _place_unit_total(morphs, unit_start, end, total)
+        for k in range(unit_start, end):
+            morphs[k].join_next = True
+        if tail_i is not None:
+            morphs[tail_i].claimed = True
+        for k in range(unit_start, end + 1):
+            morphs[k].derived_by = self.rule_id
+        logic = (
+            f"{'起伏式' if rising else '平板式'}{'形容詞' if is_adj else '動詞'}"
+            f"「{prev.morph}」＋「{morph.morph}」→ NHK Ⅲ-2 3.1/3.2・Ⅲ-3 1.2："
+            f"文節型 = {form}"
+        )
+        morphs.add_report(self, (unit_start, end), logic,
+                          morphs.render_range(unit_start, end))
+
+
+class NasaiRule(Rule):
+    """なさい（動詞連用形接続）＝付属語決定型 〜ナサ＼イ。
+
+    规则书依据：NHK Ⅲ-2 4.1 付属語決定型「なさい［〜ナサ＼イ］」、Ⅲ-2 1.
+    活用形一覧表（動詞の連用形に付く）；新明解アクセント辞典 第2版
+    法則92 注③（お帰りなさい オカエリナサ＼イ）および見出し
+    御休みなさい オヤスミナサ＼イ／ごめんなさい ゴメンナサ＼イ。
+    用户确认（2026-12-22）：食べなさい は LHHHL。
+
+    UniDic は なさい を「為さる・命令形」の動詞 token として切り出すため、
+    通常の F 规则では別単位・別核になっていた。連用形（または お/ご＋連用形、
+    定型化した ごめん／ご覧 など）に後接する場合は、前部のアクセントを消し、
+    なさい 自身の核（〜ナサ＼イ）のみを残して 1 アクセント単位にまとめる。
+    """
+
+    rule_id = "R-AUX-NASAI"
+    name = "なさい接続（付属語決定型 〜ナサ＼イ）"
+    source_ref = ("NHK Ⅲ-2 4.1 付属語決定型（なさい［〜ナサ＼イ］）"
+                  "＋新明解アクセント辞典 法則92 注③・見出し 御休みなさい/ごめんなさい"
+                  "＋用户确认（食べなさい LHHHL）")
+    priority = 290
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.morph != "なさい":
+            return False
+        if morph.pos_head not in ("動詞", "助動詞"):
+            return False
+        # 命令形の「なさい」のみ。なさる連用形（なさい＋ます：いかがなさいますか）は除外。
+        if morph.conj_form != "命令形":
+            return False
+        prev = morphs[i - 1]
+        if prev.is_symbol or prev.is_boundary or prev.accent is None:
+            return False
+        if prev.pos_head in ("補助記号", "記号", "空白"):
+            return False
+        return True
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        unit_start = _front_unit_start(morphs, i)
+        # 使役・受身助動詞などの連用形（運ばせ＋なさい・食べさせ＋なさい）は
+        # さらに前の動詞・形容詞までを前部単位に含める。
+        while (unit_start > 0
+               and morphs[unit_start].pos_head == "助動詞"):
+            prev_idx = unit_start - 1
+            prev_tok = morphs[prev_idx]
+            if (prev_tok.is_symbol or prev_tok.is_boundary
+                    or prev_tok.pos_head not in ("動詞", "形容詞", "形状詞", "助動詞", "名詞")):
+                break
+            unit_start = prev_idx
+            while unit_start > 0 and morphs[unit_start - 1].join_next:
+                unit_start -= 1
+        # 助詞・助動詞単独（誤品詞の「しなさい」「でなさい」等）は前の単位から切り離す。
+        if unit_start == i - 1 and morphs[unit_start].pos_head in ("助詞", "助動詞"):
+            morphs[unit_start].new_unit = True
+        stem_morae = sum(morphs[k].mora_count for k in range(unit_start, i))
+        total = stem_morae + 2          # なさい 内在アクセント 2（ナサ＼イ）
+        _place_unit_total(morphs, unit_start, i, total)
+        for k in range(unit_start, i):
+            morphs[k].join_next = True
+        morph.claimed = True
+        for k in range(unit_start, i + 1):
+            morphs[k].derived_by = self.rule_id
+        logic = (
+            f"連用形「{morphs[i - 1].morph}」＋なさい → NHK Ⅲ-2 4.1 付属語決定型"
+            f"（〜ナサ＼イ）：前部核消失、文節型 = 前部 {stem_morae} 拍 + 2 = {total}"
+        )
+        morphs.add_report(self, (unit_start, i), logic,
+                          morphs.render_range(unit_start, i))
+
+
+class NikuiYasuiRule(Rule):
+    """接尾辞 にくい・やすい（動詞連用形接続）＝付属語決定型。
+
+    NHK Ⅲ-2 4.1 付属語決定型「にくい［〜ニク＼イ］」「やすい［〜ヤス＼イ］」。
+    前部動詞の核を消し、接尾辞自身の核（2 拍目）を残して 1 単位にする
+    （食べにくい タベニク＼イ、飲みやすい ノミヤス＼イ）。
+    """
+
+    rule_id = "R-AUX-NIKUI-YASUI"
+    name = "にくい・やすい接続（付属語決定型）"
+    source_ref = "NHK Ⅲ-2 4.1 付属語決定型（にくい［〜ニク＼イ］・やすい［〜ヤス＼イ］）"
+    priority = 210
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.pos_head != "接尾辞":
+            return False
+        if mora_util.strip_brackets(morph.pron) not in ("ニクイ", "ヤスイ"):
+            return False
+        prev = morphs[i - 1]
+        if prev.pos_head != "動詞" or prev.accent is None:
+            return False
+        return "連用形" in (prev.conj_form or "")
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        unit_start = _front_unit_start(morphs, i)
+        front_morae = sum(morphs[k].mora_count for k in range(unit_start, i))
+        main, _ = parse_accent_value(morph.accent_raw)
+        suffix_accent = int(main) if main and main > 0 else 2
+        total = front_morae + suffix_accent
+        _place_unit_total(morphs, unit_start, i, total)
+        for k in range(unit_start, i):
+            morphs[k].join_next = True
+        for k in range(unit_start, i + 1):
+            morphs[k].derived_by = self.rule_id
+        logic = (
+            f"動詞連用形「{morphs[i - 1].morph}」＋「{morph.morph}」→ "
+            f"NHK Ⅲ-2 4.1 付属語決定型：前部核消失、文節型 = {front_morae} + "
+            f"{suffix_accent} = {total}"
+        )
+        morphs.add_report(self, (unit_start, i), logic,
+                          morphs.render_range(unit_start, i))
+
+
+class SouDaConjectureRule(Rule):
+    """そうだ（推量）＝式保存型（〜ソーダ）。
+
+    NHK Ⅲ-2 2.・Ⅲ-3 2.：平板式前部 → 全体平板（モリソーダ━／アマソーダ━）、
+    起伏式前部 → 前部核を消し、付属語の第 1 拍（そ）の直後に下降核
+    （ノミソ＼ーダ／ウマソ＼ーダ）。
+
+    UniDic は 推量 そう を 形状詞-助動詞語幹（lemma そう-様態）として独立単位
+    扱いにするため、伝聞 そうだ（ソ＼ーダ）と同じ位置に核が残っていた。
+    推量は前接が動詞連用形・形容詞語幹（・形状詞語幹）の場合に限られる。
+    """
+
+    rule_id = "R-AUX-SOUYOU"
+    name = "そうだ（推量）・式保存型"
+    source_ref = ("NHK Ⅲ-2 2. 式保存型（そうだ（推量）［〜ソーダ］）"
+                  "＋NHK Ⅲ-3 2.（形容詞＋そうだ（推量））")
+    priority = 290
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.morph != "そう" or "そう-様態" not in (morph.lemma or ""):
+            return False
+        prev = morphs[i - 1]
+        if prev.accent is None:
+            return False
+        # 伝聞 そうだ は前接が終止形・連体形；推量は連用形・語幹
+        if "連用形" in (prev.conj_form or "") or "語幹" in (prev.conj_form or ""):
+            return True
+        if prev.pos_head == "形状詞":
+            return True
+        if prev.pos_head == "名詞" and "形状詞可能" in (prev.pos or ""):
+            return True
+        return False
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        prev = morphs[i - 1]
+        unit_start = _front_unit_start(morphs, i)
+        front_morae = sum(morphs[k].mora_count for k in range(unit_start, i))
+        main, _ = parse_accent_value(prev.accent_raw)
+        rising = (main > 0) if main is not None else bool(prev.accent and prev.accent > 0)
+        total = (front_morae + 1) if rising else 0
+        _place_unit_total(morphs, unit_start, i, total)
+        for k in range(unit_start, i):
+            morphs[k].join_next = True
+        for k in range(unit_start, i + 1):
+            morphs[k].derived_by = self.rule_id
+        logic = (
+            f"{'起伏式' if rising else '平板式'}前部「{prev.morph}」＋そうだ（推量）→ "
+            f"NHK 式保存型：文節型 = {total}"
+            + ("（ソ＼ー；前部核消失）" if rising else "（全体平板 ソーダ━）")
+        )
+        morphs.add_report(self, (unit_start, i), logic,
+                          morphs.render_range(unit_start, i))
+
+
+class TaFamilyRule(Rule):
+    """たい活用形（たかった・たくて・たければ）＝付属語決定型。
+
+    NHK Ⅲ-2 4.1 付属語決定型：
+      たかった［〜タ＼カッタ］・たくて［〜タ＼クテ］・たければ［〜タ＼ケレバ］。
+    前部（動詞連用形）の核を消し、付属語の第 1 拍「た」の直後に核を置く
+    （文節型 = 前部モーラ数 + 1）。UniDic の M2@2（たかっ・たけれ）が
+    平板式動詞・見る等で核を落としていたのを NHK 表に合わせて上書きする。
+    なお 食べたくない 等の「たく＋ない」は別規則（形容詞型ない類）に委ね、
+    ここでは たく＋て のみを扱う。
+    """
+
+    rule_id = "R-AUX-TA-FAMILY"
+    name = "たい活用形（たかった・たくて・たければ）"
+    source_ref = ("NHK Ⅲ-2 4.1 付属語決定型（たかった［〜タ＼カッタ］・"
+                  "たくて［〜タ＼クテ］・たければ［〜タ＼ケレバ］）")
+    priority = 290
+    phase = RulePhase.DERIVATION
+
+    @staticmethod
+    def _tail_index(morphs: MorphList, i: int, surface: str) -> int | None:
+        if i + 1 >= len(morphs):
+            return None
+        nxt = morphs[i + 1]
+        if nxt.claimed or nxt.accent is not None:
+            return None
+        if surface == "たかっ":
+            if nxt.morph in ("た", "だ") and nxt.pos_head == "助動詞":
+                return i + 1
+        elif surface == "たけれ":
+            if nxt.morph == "ば" and nxt.pos_head == "助詞":
+                return i + 1
+        elif surface == "たく":
+            if nxt.morph in ("て", "で") and nxt.pos_head in ("助詞", "助動詞"):
+                return i + 1
+        return None
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.lemma != "たい" or morph.pos_head != "助動詞":
+            return False
+        if morph.morph not in ("たかっ", "たけれ", "たく"):
+            return False
+        prev = morphs[i - 1]
+        if prev.pos_head not in ("動詞", "形容詞", "形状詞") or prev.accent is None:
+            return False
+        return self._tail_index(morphs, i, morph.morph) is not None
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        tail_i = self._tail_index(morphs, i, morph.morph)
+        end = tail_i if tail_i is not None else i
+        unit_start = _front_unit_start(morphs, i)
+        front_morae = sum(morphs[k].mora_count for k in range(unit_start, i))
+        total = front_morae + 1
+        _place_unit_total(morphs, unit_start, end, total)
+        for k in range(unit_start, end):
+            morphs[k].join_next = True
+        if tail_i is not None:
+            morphs[tail_i].claimed = True
+        for k in range(unit_start, end + 1):
+            morphs[k].derived_by = self.rule_id
+        logic = (
+            f"連用形「{morphs[i - 1].morph}」＋「{morph.morph}{morphs[tail_i].morph if tail_i is not None else ''}」"
+            f"→ NHK Ⅲ-2 4.1 付属語決定型：前部核消失、文節型 = "
+            f"{front_morae} + 1 = {total}"
+        )
+        morphs.add_report(self, (unit_start, end), logic,
+                          morphs.render_range(unit_start, end))
+
+
+class SugiruRule(Rule):
+    """形容詞語幹＋すぎる（付属語決定型 〜スギ＼ル）。
+
+    NHK Ⅲ-3 3.：形容詞部分のアクセントが消え、すぎる自身のアクセント
+    （〜スギ＼ル：結合全体で前部モーラ数 + 2）が生きる。
+    例：甘すぎる アマスギ＼ル、うますぎる ウマスギ＼ル、高すぎる タカスギ＼ル。
+    """
+
+    rule_id = "R-AUX-SUGIRU"
+    name = "形容詞語幹＋すぎる（付属語決定型）"
+    source_ref = "NHK Ⅲ-3 3. 付属語決定型（すぎる［〜スギ＼ル］）"
+    priority = 290
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.morph != "すぎる" or morph.lemma != "過ぎる":
+            return False
+        if morph.pos_head != "動詞":
+            return False
+        prev = morphs[i - 1]
+        if prev.pos_head != "形容詞" or prev.accent is None:
+            return False
+        return "語幹" in (prev.conj_form or "")
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        unit_start = _front_unit_start(morphs, i)
+        front_morae = sum(morphs[k].mora_count for k in range(unit_start, i))
+        total = front_morae + 2
+        _place_unit_total(morphs, unit_start, i, total)
+        for k in range(unit_start, i):
+            morphs[k].join_next = True
+        for k in range(unit_start, i + 1):
+            morphs[k].derived_by = self.rule_id
+        logic = (
+            f"形容詞語幹「{morphs[i - 1].morph}」＋すぎる → NHK Ⅲ-3 3. 付属語決定型"
+            f"（〜スギ＼ル）：前部核消失、文節型 = {front_morae} + 2 = {total}"
+        )
+        morphs.add_report(self, (unit_start, i), logic,
+                          morphs.render_range(unit_start, i))

@@ -33,7 +33,7 @@ import logging
 
 import mora_util
 from stage2_rules.base import MorphList, MorphState, Rule, RulePhase, parse_accent_value
-from stage2_rules.particles import TA_TE_SHORT, TA_TE_TARA
+from stage2_rules.particles import TA_TE_SHORT, TA_TE_TARA, _front_unit_stats
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +68,10 @@ class ConjModRule(Rule):
         ):
             return False
         a_mod = morph.a_mod_type.strip().upper()
+        # なら／ならば（助動詞だ・仮定形）は NHK 接続規則 R-PART-NARA が担当
+        if (morph.pos_head == "助動詞" and morph.lemma == "だ"
+                and mora_util.strip_brackets(morph.pron) in ("ナラ", "ナラバ")):
+            return False
         # M4@M 后接 た/て：让位 R-PART-TA-TE（NHK Ⅲ-2 活用形一覧表）——
         # 否则 M4 与 TA-TE 会**各移一次核**（实测：たどり着け＋た 在官方 2025.12 下
         # 得 タドリ＼ツケタ；用户指摘应为 タドリツ＼ケタ＝核在词干倒数第二拍）。
@@ -105,10 +109,40 @@ class ConjModRule(Rule):
             if m_type == "M1":
                 # 意志推量形：N0 − M（无 0 型分支；实测 タベヨ＼ー/ノモ＼ー 一致）
                 morph.accent = max(0, n0 - modifier)
-                logic = (
-                    f"表9 M1@{modifier}（意志推量形 等）→ 活用形アクセント型 = "
-                    f"N0 − M（{n0} − {modifier} = {morph.accent}）"
+                is_mashou = (
+                    morph.morph.startswith("ましょう")
+                    or (morph.lemma == "ます" and "意志推量" in (morph.conj_form or ""))
                 )
+                is_deshou = (
+                    morph.morph in ("だろう", "でしょう")
+                    or (morph.lemma in ("だ", "です")
+                        and "意志推量" in (morph.conj_form or ""))
+                )
+                if is_mashou:
+                    # NHK Ⅲ-2 4.1 付属語決定型 ましょう［〜マショ＼ー］：
+                    # 動詞部分の核を消し、ましょう の核（N0−M）のみ生かす。
+                    flattened = self._flatten_front(front)
+                    logic = (
+                        f"表9 M1@{modifier}（意志推量形）＋ NHK Ⅲ-2 4.1 付属語決定型"
+                        f"ましょう → 前部核消失、N0 − M（{n0} − {modifier} = "
+                        f"{morph.accent}）"
+                    )
+                elif is_deshou:
+                    # NHK Ⅲ-2 1.2b「下がり目」挿入型 だろう・でしょう：
+                    # 起伏式前部では前部核を保持し、付属語核は第2アクセント単位。
+                    _, _, front_nuc = _front_unit_stats(morphs, i) if i > 0 else (i, 0, 0)
+                    if front is not None and front_nuc > 0:
+                        morph.new_unit = True
+                    logic = (
+                        f"表9 M1@{modifier}（意志推量形）＋ NHK Ⅲ-2 1.2b だろう/でしょう → "
+                        f"N0 − M（{n0} − {modifier} = {morph.accent}）"
+                        + ("；起伏式前部の核を保持し第2アクセント単位" if morph.new_unit else "")
+                    )
+                else:
+                    logic = (
+                        f"表9 M1@{modifier}（意志推量形 等）→ 活用形アクセント型 = "
+                        f"N0 − M（{n0} − {modifier} = {morph.accent}）"
+                    )
             elif m_type == "M2":
                 flattened = self._flatten_front(front)
                 if base == 0:

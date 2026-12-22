@@ -53,7 +53,9 @@ from __future__ import annotations
 import logging
 
 import mora_util
-from stage2_rules.base import MorphList, MorphState, Rule, RulePhase
+from stage2_rules.base import (
+    MorphList, MorphState, QUASI_PARTICLE_SURFACES, Rule, RulePhase,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -193,10 +195,59 @@ def _place_total(front: MorphState, morph: MorphState, total: int) -> None:
         morph.accent = total - n1
 
 
+def _token_attaches_to_prev(morphs: MorphList, idx: int) -> bool:
+    """Whether token ``idx`` belongs to the same accent unit as ``idx - 1``.
+
+    Mirrors the attachment conditions in ``multi_unit.compute_units`` so that
+    ``_front_unit_start`` sees the whole front unit during DERIVATION (before
+    ``R-MULTI-UNIT`` has run).  In particular, particles/auxiliaries and
+    prefixes/compound links are included even when no rule has set
+    ``join_next`` explicitly (e.g. 過ごし＋た＋の, 来ない＋の＋です).
+    """
+    if idx <= 0:
+        return False
+    cur = morphs[idx]
+    prev = morphs[idx - 1]
+    if cur.new_unit or prev.is_boundary:
+        return False
+    if cur.is_particle_like:
+        return True
+    if cur.morph in QUASI_PARTICLE_SURFACES:
+        return True
+    if cur.is_symbol and not cur.pron:
+        return True
+    if prev.join_next:
+        return True
+    if prev.pos_head == "接頭辞" and not prev.accent_raw:
+        return True
+    try:
+        from stage2_rules.multi_unit import GIVING_AUX_VERBS
+    except Exception:
+        GIVING_AUX_VERBS = frozenset()
+    if (cur.pos_head == "動詞" and "非自立" in cur.pos
+            and cur.conj_form != "命令形"
+            and cur.morph not in GIVING_AUX_VERBS
+            and (prev.pos_head == "名詞"
+                 or (prev.pos_head == "助詞"
+                     and mora_util.strip_brackets(prev.pron) in ("テ", "デ")))):
+        return True
+    if ("非自立" in cur.pos and cur.pos_head in ("形容詞", "動詞")
+            and cur.morph not in GIVING_AUX_VERBS
+            and mora_util.strip_brackets(cur.pron) in KIFUKU_FALLBACK
+            and not (prev.pos_head == "助詞" and "副助詞" in prev.pos)):
+        return True
+    return False
+
+
 def _front_unit_start(morphs: MorphList, i: int) -> int:
-    """idx ``i`` 的前部形态素所属アクセント単位的起始 idx（沿 ``join_next`` 回溯）。"""
+    """idx ``i`` 的前部形态素所属アクセント単位的起始 idx。
+
+    Walks back through tokens that attach to their predecessor (particles,
+    auxiliaries, prefixes, join_next links, ...) using the same criteria as
+    ``compute_units``.
+    """
     start = i - 1
-    while start > 0 and morphs[start - 1].join_next:
+    while start > 0 and _token_attaches_to_prev(morphs, start):
         start -= 1
     return start
 
@@ -437,8 +488,31 @@ class PartKifukuRule(Rule):
             return
 
         if f_spec is None:
+            pron_now = mora_util.strip_brackets(morph.pron)
+            if pron_now == "ナク":
+                # 動詞・形容詞の「なくて」：平板前部なら付属語核、起伏前部は第2単位
+                # （NHK Ⅲ-3 1.2 アマクナ＼クテ／ウマク・ナ＼クテ）。主経路は
+                # R-AUX-NAI-FAMILY；这里是安全兜底，避免 KIFUKU_FALLBACK 无键。
+                if nucleus == 0:
+                    _place_unit_total(morphs, unit_start, i, n1 + 1)
+                else:
+                    morph.accent = 1
+                    morph.new_unit = True
+                front.derived_by = morph.derived_by = self.rule_id
+                self._report(
+                    morphs, i, morph,
+                    "「なく」はない類接続（NHK Ⅲ-3 1.2）→ 平板前部は N1+1、"
+                    "起伏前部は第2単位 ナ＼ク"
+                )
+                return
             # NHK Ⅲ-1 1.2 兜底：付属語自身核位置来自手工表
-            particle_accent = KIFUKU_FALLBACK[mora_util.strip_brackets(morph.pron)]
+            particle_accent = KIFUKU_FALLBACK.get(pron_now)
+            if particle_accent is None:
+                morph.accent = 0
+                morph.derived_by = self.rule_id
+                self._report(morphs, i, morph,
+                             f"「{morph.morph}」结合型データなし → 置平")
+                return
             if nucleus == 0:
                 _place_unit_total(morphs, unit_start, i, n1 + particle_accent)
                 logic = (
@@ -499,10 +573,11 @@ class PartKifukuRule(Rule):
             elif (
                 m1_param >= 1
                 and front.pos_head != "助動詞"                       # 付属語链尾不拆単位
-                and mora_util.strip_brackets(morph.pron) not in _MERGED_AUX
                 # 尾高型前部かつ付属語の核が 1 拍目直後（M=1）→ 付属語核が消えて合流
                 # （NHK Ⅲ-1 1.2 c：コメ＼＋マ＼デ ＝ コメ＼マデ。用户确认・句8：
                 #  尾高前部＋まで は合流形を採る → 米まで も コメ＼マデ に統一）
+                # なお です／でし も起伏式前部では第2単位（NHK Ⅲ-1 表：ミ＼ソ・デ＼ス）。
+                # 平板前部は上記 nucleus==0 分岐で文節型 N1+M として合流する。
                 and not (front.accent == n1 and m1_param == ODAKA_MERGE_TAIL_ACCENT)
             ):
                 morph.accent = m1_param
@@ -714,6 +789,233 @@ class PartNoExceptionRule(Rule):
                           morphs.render_range(unit_start, i))
 
 
+class NaraConnectionRule(Rule):
+    """なら／ならば 接続（提示助詞・下がり目挿入型）。
+
+    NHK Ⅲ-1 1.2：名詞接続の なら［〜ナ＼ラ］・ならば［〜ナ＼ラバ］ は起伏式付属語。
+      - 前部が平板式 → 付属語核が生きて文節型 N1+1（サケナ＼ラ）。
+      - 前部が尾高型 → コメ＼・ナ＼ラ／コメ＼ナラ の両様（本引擎は既存の
+        尾高＋核 1 拍目方針に合わせ合流形を採用）。
+      - 前部が頭高・中高 → 前部核を保持し、ならは第 2 アクセント単位（ミ＼ソ・ナ＼ラ）。
+    NHK Ⅲ-2 1.1b／Ⅲ-3 1.1b：動詞・形容詞接続の なら［〜ナラ］ は平板式付属語の
+    「下がり目」挿入型。
+      - 前部が平板式 → 前部末拍に下がり目を挿入（モル＼ナラ、アマイ＼ナラ）。
+      - 前部が起伏式 → 前部核を保持し、ならは置平（ノ＼ムナラ、タベ＼ルナラ）。
+    単独（文頭・区切り記号直後）は 1 型（ナ＼ラ／ナ＼ラバ）。
+
+    旧 R-CONJ-MOD は UniDic の なら に付く M2@1 をそのまま適用して前部を
+    置平／核移動していたため、NHK 接続表と食い違っていた（用户確認 2026-12-22：
+    「提示助词なら为1调」）。本规则在 R-CONJ-MOD(280) 之前接管所有 なら token。
+    """
+
+    rule_id = "R-PART-NARA"
+    name = "なら・ならば接続（提示助詞・下がり目挿入型）"
+    source_ref = ("NHK Ⅲ-1 1.2（なら［〜ナ＼ラ］・ならば［〜ナ＼ラバ］）"
+                  "／Ⅲ-2 1.1b・Ⅲ-3 1.1b（下がり目挿入型）"
+                  "＋新明解アクセント辞典 法則71/72/74")
+    priority = 290
+    phase = RulePhase.DERIVATION
+
+    @staticmethod
+    def _ba_tail(morphs: MorphList, i: int) -> int | None:
+        if i + 1 >= len(morphs):
+            return None
+        nxt = morphs[i + 1]
+        if (
+            not nxt.claimed and nxt.accent is None
+            and nxt.morph == "ば" and nxt.pos_head == "助詞"
+        ):
+            return i + 1
+        return None
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.lemma != "だ" or morph.pos_head != "助動詞":
+            return False
+        pron = mora_util.strip_brackets(morph.pron)
+        if pron not in ("ナラ", "ナラバ"):
+            return False
+        if i > 0 and not morphs[i - 1].is_boundary:
+            if morphs[i - 1].accent is None:
+                return False
+            if self._ba_tail(morphs, i) is not None:
+                return True
+        return True
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        pron = mora_util.strip_brackets(morph.pron)
+        tail_i = None if pron == "ナラバ" else self._ba_tail(morphs, i)
+        end = tail_i if tail_i is not None else i
+        if tail_i is not None:
+            tail = morphs[tail_i]
+            tail.accent = 0
+            tail.claimed = True
+            tail.derived_by = self.rule_id
+
+        # 単独用法（文頭・句読点直後）
+        if i == 0 or morphs[i - 1].is_boundary:
+            morph.accent = 1
+            morph.derived_by = self.rule_id
+            where = "文頭" if i == 0 else f"「{morphs[i - 1].morph}」直後"
+            logic = (
+                f"{where}に単独で現れる「{morph.morph}」→ 前部が存在しないため、"
+                "NHK Ⅲ-1 1.2 の起伏式 なら［〜ナ＼ラ］／ならば［〜ナ＼ラバ］ に従い 调型=1"
+            )
+            morphs.add_report(self, (i, end), logic, morphs.render_range(i, end))
+            return
+
+        prev = morphs[i - 1]
+        unit_start, n1, nucleus = _front_unit_stats(morphs, i)
+        start_pos = morphs[unit_start].pos_head
+        nominal = (
+            prev.pos_head in NOMINAL_FRONT_POS
+            or start_pos in NOMINAL_FRONT_POS
+        )
+        verbal = (
+            prev.pos_head in ("動詞", "形容詞", "形状詞", "助動詞")
+            or start_pos in ("動詞", "形容詞", "形状詞", "助動詞")
+        )
+
+        if nominal:
+            if nucleus == 0:
+                _place_unit_total(morphs, unit_start, end, n1 + 1)
+                branch = (
+                    "前部平板式＋起伏式付属語なら（アクセント1）→ "
+                    f"文節型 = N1 + 1（{n1} + 1；サケナ＼ラ／サケナ＼ラバ）"
+                )
+                target = (unit_start, end)
+            elif nucleus == n1 and n1 > 0:
+                _place_unit_total(morphs, unit_start, end, n1)
+                branch = (
+                    "前部尾高型：NHK Ⅲ-1 表の コメ＼・ナ＼ラ と コメ＼ナラ の両様のうち、"
+                    "尾高＋M=1 合流方針に合わせ合流形を採用（前部核保持・なら置平）"
+                )
+                target = (unit_start, end)
+            else:
+                morph.accent = 1
+                morph.new_unit = True
+                branch = (
+                    "前部起伏式（頭高・中高）：前部核保持、ならは第2アクセント単位"
+                    "（ミ＼ソ・ナ＼ラ；ならのアクセント1）"
+                )
+                target = (unit_start, end)
+            if target[0] == unit_start and (nucleus == 0 or (nucleus == n1 and n1 > 0)):
+                for k in range(unit_start, end + 1):
+                    morphs[k].derived_by = self.rule_id
+            else:
+                morph.derived_by = self.rule_id
+            logic = f"「{prev.morph}」＋「{morph.morph}」：{branch}"
+            result = morphs.render_range(unit_start, end)
+            morphs.add_report(self, target, logic, result)
+            return
+
+        if verbal:
+            if nucleus == 0:
+                _place_unit_total(morphs, unit_start, end, n1)
+                for k in range(unit_start, end + 1):
+                    morphs[k].derived_by = self.rule_id
+                branch = (
+                    "前部平板式用言＋平板式付属語なら（下がり目挿入型）→ "
+                    f"前部末拍に核（文節型 = N1 = {n1}；モル＼ナラ／アマイ＼ナラ）"
+                )
+            else:
+                morph.accent = 0
+                morph.derived_by = self.rule_id
+                branch = (
+                    "前部起伏式用言：前部核保持、ならは置平"
+                    "（ノ＼ムナラ／タベ＼ルナラ／ウマ＼イナラ）"
+                )
+            logic = f"「{prev.morph}」＋「{morph.morph}」：{branch}"
+            morphs.add_report(self, (unit_start, end), logic,
+                              morphs.render_range(unit_start, end))
+            return
+
+        # 連体詞・副詞など名詞・用言以外の前部：起伏式付属語 1 型として扱う
+        if nucleus == 0:
+            _place_unit_total(morphs, unit_start, end, n1 + 1)
+            for k in range(unit_start, end + 1):
+                morphs[k].derived_by = self.rule_id
+            branch = f"前部平板式 → 付属語核 1 拍目（N1+1 = {n1} + 1）"
+        else:
+            morph.accent = 1
+            morph.new_unit = True
+            morph.derived_by = self.rule_id
+            branch = "前部起伏式 → 前部核保持・ならを第2アクセント単位（アクセント1）"
+        logic = (
+            f"「{prev.morph}」（{prev.pos_head}）＋「{morph.morph}」→ "
+            f"NHK Ⅲ-1 1.2 の起伏式付属語に準拠：{branch}"
+        )
+        morphs.add_report(self, (unit_start, end), logic,
+                          morphs.render_range(unit_start, end))
+
+
+class DesuAfterNoRule(Rule):
+    """準体助詞「の」＋です（NHK Ⅲ-1 1.2 です［〜デ＼ス］）。
+
+    「来ないのですが」「お会いしたかったのですが」のように、準体助詞「の」の
+    後ろに続く「です」は、UniDic 上では前接が助詞のため F 规则の対象外になり、
+    默认平板／後続「が」の F2@0 で誤って「デ ス＼」とされていた。
+    NHK Ⅲ-1 1.2 の です［〜デ＼ス］（起伏式付属語・アクセント1）に従い：
+      - 前部単位が平板 → 文節型 N1+1 で合流（デ＼ス）；
+      - 前部が尾高 → 既存の尾高＋M=1 合流方針に合わせ前部核のみ；
+      - 前部が起伏（頭高・中高）→ 前部核を保持し、ですを第2単位 デ＼ス に。
+    後続の「が」などは通常の F 规则で平板として接続する。
+    """
+
+    rule_id = "R-PART-DESU"
+    name = "準体助詞の＋です接続（です［〜デ＼ス］）"
+    source_ref = "NHK Ⅲ-1 1.2（です［〜デ＼ス］）＋ NHK Ⅲ-1 表"
+    priority = 210
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.claimed or morph.accent is not None:
+            return False
+        if morph.morph != "です" or morph.pos_head != "助動詞":
+            return False
+        prev = morphs[i - 1]
+        if prev.morph != "の" or prev.pos_head != "助詞":
+            return False
+        if "準体助詞" not in (prev.pos or ""):
+            return False
+        return prev.accent is not None
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        morph = morphs[i]
+        unit_start, n1, nucleus = _front_unit_stats(morphs, i)
+        if nucleus == 0:
+            _place_unit_total(morphs, unit_start, i, n1 + 1)
+            for k in range(unit_start, i + 1):
+                morphs[k].derived_by = self.rule_id
+            branch = (
+                f"前部平板式＋起伏式付属語です（アクセント1）→ 文節型 = N1+1"
+                f"（{n1} + 1；デ＼ス）"
+            )
+            result = morphs.render_range(unit_start, i)
+        elif nucleus == n1 and n1 > 0:
+            _place_unit_total(morphs, unit_start, i, n1)
+            for k in range(unit_start, i + 1):
+                morphs[k].derived_by = self.rule_id
+            branch = "前部尾高型：合流形（前部核保持・です置平）"
+            result = morphs.render_range(unit_start, i)
+        else:
+            morph.accent = 1
+            morph.new_unit = True
+            morph.derived_by = self.rule_id
+            branch = (
+                "前部起伏式：前部核保持、ですを第2単位（デ＼ス，アクセント1）"
+            )
+            result = morphs.render_range(unit_start, i - 1) + "・" + morphs.render_range(i, i)
+        logic = f"「{morphs[i - 1].morph}」＋「です」：{branch}"
+        morphs.add_report(self, (unit_start, i), logic, result)
+
+
 class PartDecidingRule(Rule):
     """付属語決定型（F4 / NHK Ⅲ-1 2.2）：名词核消失、付属語核生效。
 
@@ -897,6 +1199,10 @@ RASHII_TAIL_ACCENT: int = 2
 
 #: 接尾辞「らしい」的合法前部品詞（NHK Ⅲ-1 名词接续）
 RASHII_FRONT_POS: frozenset[str] = frozenset({"名詞", "代名詞"})
+#: 用言（動詞・形容詞・形状詞・助動詞）接続：NHK Ⅲ-2/Ⅲ-3 1.2a の単純型
+RASHII_VERBAL_FRONT_POS: frozenset[str] = frozenset(
+    {"動詞", "形容詞", "形状詞", "助動詞"}
+)
 
 
 class PartRashiiRule(Rule):
@@ -931,7 +1237,8 @@ class PartRashiiRule(Rule):
 
     rule_id = "R-PART-RASHII"
     name = "らしい（接尾辞／助動詞）・前件核位依存（校验遍）"
-    source_ref = "用户确认（句5・平板／尾高 → らし＼い）＋ NHK Ⅲ-1 2.2／187・1489"
+    source_ref = ("用户确认（句5・平板／尾高 → らし＼い）＋ NHK Ⅲ-1 2.2／187・1489"
+                  "＋ NHK Ⅲ-2/Ⅲ-3 1.2a（用言＋らし＼い：単純型）")
     priority = 265                        # 低于 R-NUCLEUS-SPECIAL(1000)，故在其后执行
     phase = RulePhase.VALIDATION
 
@@ -946,12 +1253,13 @@ class PartRashiiRule(Rule):
         # 完璧主義らしい のような「前件核保持」は 助動詞 でも成立する必要がある。
         if morph.pos_head not in ("接尾辞", "助動詞"):
             return False
-        if mora_util.strip_brackets(morph.pron) != RASHII_PRON:
+        if mora_util.strip_brackets(morph.pron) not in (RASHII_PRON, "ラシイ"):
             return False
         if morphs[i - 1].morph in RASHII_AUX_NOUNS:
             return False                   # 推量らしい（F4）→ R-PART-DECIDING
         front = morphs[i - 1]
-        if front.pos_head not in RASHII_FRONT_POS:
+        if (front.pos_head not in RASHII_FRONT_POS
+                and front.pos_head not in RASHII_VERBAL_FRONT_POS):
             return False
         return front.accent is not None    # 前件核位须已定稿
 
@@ -959,6 +1267,31 @@ class PartRashiiRule(Rule):
         front, morph = morphs[i - 1], morphs[i]
         # 前部は**アクセント単位**で見る（完璧＋主義 等の複合前部に対応）
         unit_start, n1, nucleus = _front_unit_stats(morphs, i)
+        if front.pos_head in RASHII_VERBAL_FRONT_POS:
+            if nucleus == 0:
+                _place_unit_total(morphs, unit_start, i, n1 + RASHII_TAIL_ACCENT)
+                for k in range(unit_start, i + 1):
+                    morphs[k].derived_by = self.rule_id
+                branch = (
+                    "前部が平板式用言 → らし＼い（〜ラシ＼イ）が付属語核として成立"
+                    "（NHK Ⅲ-2/Ⅲ-3 1.2a 単純型）"
+                )
+                target = (unit_start, i)
+                result = morphs.render_range(unit_start, i)
+            else:
+                morph.accent = RASHII_TAIL_ACCENT
+                morph.new_unit = True
+                morph.derived_by = self.rule_id
+                branch = (
+                    "前部が起伏式用言 → 前部核保持、らし＼いを第2アクセント単位"
+                    "（NHK Ⅲ-2/Ⅲ-3 1.2a ノ＼ム・ラシ＼イ）"
+                )
+                target = (unit_start, i)
+                result = (morphs.render_range(unit_start, i - 1)
+                          + "・" + morphs.render_range(i, i))
+            logic = f"「{front.morph}」＋「{morph.morph}」：{branch}"
+            morphs.add_report(self, target, logic, result)
+            return
         # 核が語中にある場合のみ「前件核保持」。平板（核なし）と尾高（核が最終拍）は
         # 前件側に語中の下がり目が無いため、らしい へ直結して「らし＼い」が立つ。
         mid_nucleus = 0 < nucleus < n1

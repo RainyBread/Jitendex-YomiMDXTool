@@ -9,6 +9,10 @@
 Accent authority: UniDic exact single-token aType -> NHK / Daijisen exact
 lookup fallback (see tools/accent_core.py).  Every headword is processed by
 the pipeline; headwords without a confident accent are left unchanged.
+Kana-only dictionary entries (orth is None) are matched by a script-preserving
+surface index when UniDic has an exact token, so UniDic-vs-NHK conflicts for
+plain kana headwords are resolved in favour of NHK.  An out-of-range UniDic
+aType may fall back to NHK via the UniDic lemma orthography (same reading).
 
 Also writes an audit report (only doubtful cases) under --audit-dir.
 
@@ -270,8 +274,22 @@ def main(argv=None):
             return next(iter(hints))
         return None
 
-    def transform_inner(inner, pos_hint=None):
-        ck = (inner, pos_hint)
+    ENTRY_MARK = '<link rel="stylesheet" type="text/css" href="style.css"><div class="entry">'
+
+    def pos_codes_from_context(full, end):
+        tail = full[end:]
+        cuts = []
+        for marker in (ENTRY_MARK, y2m.MULTI_ARTICLE_SEP):
+            pos = tail.find(marker)
+            if pos >= 0:
+                cuts.append(pos)
+        if cuts:
+            tail = tail[:min(cuts)]
+        return tuple(re.findall(r'data-sc-code="([^"]+)"', tail))
+
+    def transform_inner(inner, pos_hint=None, pos_codes=None):
+        pos_codes = tuple(pos_codes or ())
+        ck = (inner, pos_hint, pos_codes)
         cached = cache.get(ck)
         if cached is not None:
             return cached
@@ -284,7 +302,9 @@ def main(argv=None):
             if mm:
                 base = html.unescape(mm.group(1))
                 reading = html.unescape(mm.group(2))
-                dec = engine.decide(base, reading, pos_hint=pos_hint)
+                dec = engine.decide(base, reading, pos_hint=pos_hint,
+                                    allow_kana_new=True, allow_honorific_prefix=True,
+                                    pos_codes=pos_codes)
                 split_html = splitter.render(base, reading)
                 if split_html is not None:
                     new = split_html
@@ -301,7 +321,9 @@ def main(argv=None):
                 stats["unknown_ruby_headword"] += 1
         elif "<" not in inner:
             term = html.unescape(inner)
-            dec = engine.decide(term, "", pos_hint=pos_hint)
+            dec = engine.decide(term, "", pos_hint=pos_hint,
+                                allow_kana_new=True, allow_honorific_prefix=True,
+                                pos_codes=pos_codes)
             if dec["atype"] is not None:
                 new = inner + ' <span class="pitch-accent">%s</span>' % circled(dec["atype"])
                 stats["accent_num_plain"] += 1
@@ -315,7 +337,8 @@ def main(argv=None):
     def repl(m):
         stats["headword_occurrences"] += 1
         hint = pos_hint_from_context(m.string, m.end())
-        return m.group(1) + transform_inner(m.group(2), hint) + m.group(3)
+        codes = pos_codes_from_context(m.string, m.end())
+        return m.group(1) + transform_inner(m.group(2), hint, codes) + m.group(3)
 
     new_records = {}
     for i, (k, v) in enumerate(records.items()):

@@ -43,10 +43,24 @@ class ParticleChainDownstepRule(Rule):
         # 動詞活用語尾としての助動詞链（れる/られる＋ない/て/た/ず、せる＋ない 等）は
         # NHK Ⅲ-2 の各接続規則（R-PART-KIFUKU / R-AUX-TA-TE / R-AUX-RENYO /
         # R-PART-ZU）が扱うため、ここでは前接が助詞の場合に限定する。
-        if prev.pos_head != "助詞" or not _is_particle_or_aux(cur):
+        if not _is_particle_or_aux(cur):
+            return False
+        if prev.pos_head == "助詞":
+            pass
+        elif (prev.pos_head == "助動詞"
+              and prev.lemma == "だ"
+              and cur.pos_head == "助詞"):
+            # 助動詞「だ」連体形「な」＋の（終助詞/準体助詞）等：
+            # 用户确认 2026-12-22「反対なの → な↓の（助詞/助動詞连续则中间下降）」
+            pass
+        else:
             return False
         if "終助詞" in cur.pos:
-            return False                 # 文末終助詞は NHK 接续表の対象外
+            # ユーザー確認（2026-12-22）：助動詞だ＋終助詞の（反対なの→な↓の）は
+            # 助詞/助動詞連続として下降を挿入する。それ以外の文末終助詞は従来どおり対象外。
+            if not (prev.pos_head == "助動詞" and prev.lemma == "だ"
+                    and cur.pos_head == "助詞" and cur.morph == "の"):
+                return False
         # 注：prev/cur が R-AUTH-WHOLEWORD 等で claimed でも、付属語にさらに
         # 付属語が付く場合は NHK Ⅲ-1 1.1※ の下がり目挿入を適用する
         # （例：これから[0]＋は → コレカラ＼ワ）。

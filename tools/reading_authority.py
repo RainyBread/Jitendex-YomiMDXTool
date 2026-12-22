@@ -184,9 +184,25 @@ def to_katakana(s):
 # ---------------------------------------------------------------------------
 # NHK index
 # ---------------------------------------------------------------------------
+_NASAL_G_MAP = {
+    "カ": "ガ", "キ": "ギ", "ク": "グ", "ケ": "ゲ", "コ": "ゴ",
+    "か": "が", "き": "ぎ", "く": "ぐ", "け": "げ", "こ": "ご",
+}
+
+
 def _clean_raw_accent(raw):
     raw = raw or ""
-    raw = raw.replace("゚", "").replace("゙", "")  # nasal combining marks
+    # NHK nasal-g notation: カ + U+309A means ガ (ガ行鼻音).  Map to voiced
+    # kana before stripping combining marks; otherwise お手紙 オテ＼カ゚ミ
+    # collapses to おてかみ and fails reading/whole-word lookups.
+    out = []
+    for ch in raw:
+        if ch == "゚" and out and out[-1] in _NASAL_G_MAP:
+            out[-1] = _NASAL_G_MAP[out[-1]]
+        else:
+            out.append(ch)
+    raw = "".join(out)
+    raw = raw.replace("゚", "").replace("゙", "")  # other combining marks
     raw = raw.replace("○", "")
     return raw.strip()
 
@@ -569,9 +585,14 @@ class ReadingResolver:
                         mm = re.match(r"^([一-鿿々〆]+)", orth)
                         if mm:
                             lead[mm.group(1)].add(orth)
-                self._lead_cache = {k: list(v) for k, v in lead.items()}
+                # deterministic candidate order across runs (set iteration order
+                # must not change which first 40 orthographies are consulted)
+                self._lead_cache = {k: sorted(v) for k, v in lead.items()}
             lead_run = m.group(1)
-            for orth in self._lead_cache.get(lead_run, [])[:40]:
+            # Inspect all dictionary orthographies sharing the leading kanji
+            # run (sorted deterministically); the old arbitrary first-40 cap
+            # made accepted ruby forms depend on hash order (e.g. 通る vs 通う).
+            for orth in self._lead_cache.get(lead_run, []):
                 reads.update(self._lemma_readings(orth))
         return reads
 

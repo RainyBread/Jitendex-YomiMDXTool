@@ -50,6 +50,29 @@ def strip_reading(s):
     return re.sub(r"[‐\-・･\s〜~]", "", s)
 
 
+def surface_key(s):
+    """Normalize a kana surface without changing hiragana/katakana script.
+
+    Used only for dictionary entries whose ``orth`` is absent (kana-only
+    entries).  Do NOT use ``to_hira`` here: ``とろい`` (slow) and ``トロイ``
+    (Troy) normalize to the same reading but are different headwords.
+    """
+    s = nk(s)
+    return re.sub(r"[‐\-・･\s〜~]", "", s)
+
+
+def is_kana_key(s):
+    return bool(s) and all(
+        (0x3041 <= ord(ch) <= 0x3096) or (0x309d <= ord(ch) <= 0x309f)
+        or (0x30a1 <= ord(ch) <= 0x30fa) or ch == "ー"
+        for ch in s
+    )
+
+
+def mora_count(s):
+    return sum(1 for ch in nk(to_hira(s)) if ch not in SMALL and ch not in "・･‐-−—–〜~ 　、。！？「」『』（）()[]【】…,.!?")
+
+
 def orth_variants(raw):
     """Extract orthography candidates from NHK/Daijisen bracket markup."""
     if not raw:
@@ -177,8 +200,24 @@ class AccentEngine:
         self.db = db
         self.nhk_pair, self.nhk_orth = build_index(db.get("nhk", {}))
         self.dj_pair, self.dj_orth = build_index(db.get("dj", {}))
+        # Kana-only entries (orth is None) are not reachable through the
+        # (reading, orth) pair index.  Keep a script-preserving surface index
+        # for NHK conflict checking (used only when UniDic also has a result).
+        self.nhk_kana = self._build_kana_index(db.get("nhk", {}))
+        self.dj_kana = self._build_kana_index(db.get("dj", {}))
         self.tagger = fugashi.Tagger('-d "%s" -r "%s"' % (unidic_dir, mecabrc))
         self._decisions = {}
+
+    @staticmethod
+    def _build_kana_index(d):
+        idx = collections.defaultdict(list)
+        for e in d.values():
+            if e.get("orth"):
+                continue
+            key = surface_key(e.get("reading", ""))
+            if key and is_kana_key(key):
+                idx[key].append(e)
+        return idx
 
     # ------------------------------------------------------------------
     # UniDic exact single-token check
@@ -228,25 +267,23 @@ class AccentEngine:
                 return None, "noruby_reading_mismatch"
         if info["atype"] is None:
             return None, "no_aType"
+        lemma = info.get("lemma") or ""
+        # UniDic lemma occasionally carries an ASCII gloss suffix (e.g.
+        # "フェデラル-federal"); keep the Japanese headword portion.
+        if "-" in lemma:
+            head, tail = lemma.split("-", 1)
+            if head and tail and tail.isascii():
+                lemma = head
         return {"atype": info["atype"], "aType_raw": info["atype_raw"],
                 "multi": info["atype_multi"], "parts": info["parts"],
-                "kana": kana, "pos1": info["pos1"], "pos2": info["pos2"]}, "ok"
+                "kana": kana, "pos1": info["pos1"], "pos2": info["pos2"],
+                "lemma": lemma}, "ok"
 
     # ------------------------------------------------------------------
     # Dictionary lookups
     # ------------------------------------------------------------------
-    def _hits(self, pair_idx, term, rnorm, pos_hint=None):
-        seen = set()
-        hits = []
-        for e in pair_idx.get((rnorm, term)) or []:
-            key = e.get("key")
-            if key in seen:
-                continue
-            seen.add(key)
-            sel = select_variant(e, rnorm)
-            if sel:
-                hits.append({"key": e["key"], "reading": e.get("reading", ""),
-                             "orth": e.get("orth"), **sel})
+    @staticmethod
+    def _sort_hits(hits, pos_hint=None):
         # Prefer the entry whose ［...］ usage qualifier matches the caller's
         # POS hint, then entries without a qualifier, then key order.
         if pos_hint:
@@ -257,12 +294,42 @@ class AccentEngine:
             hits.sort(key=lambda h: (("［" in h["key"]), h["key"]))
         return hits
 
-    def lookup_hits(self, term, reading, pos_hint=None):
+    def _hits(self, pair_idx, term, rnorm, pos_hint=None, kana_idx=None):
+        seen = set()
+        hits = []
+        entries = list(pair_idx.get((rnorm, term)) or [])
+        # Kana-only dictionary entries (orth is None) are looked up by the
+        # original kana surface, preserving hiragana/katakana.  Only enabled
+        # by decide() when UniDic has an exact token, so this repairs
+        # UniDic-vs-NHK conflicts without blindly annotating all kana words.
+        if kana_idx is not None:
+            key = surface_key(term)
+            if is_kana_key(key):
+                entries.extend(kana_idx.get(key) or [])
+        for e in entries:
+            key = e.get("key")
+            if key in seen:
+                continue
+            seen.add(key)
+            sel = select_variant(e, rnorm)
+            if sel:
+                hits.append({"key": e["key"], "reading": e.get("reading", ""),
+                             "orth": e.get("orth"), **sel})
+        return self._sort_hits(hits, pos_hint=pos_hint)
+
+    def lookup_hits(self, term, reading, pos_hint=None, kana_orthless=False,
+                    kana_orthless_dj=None):
         rnorm = strip_reading(reading if (reading and reading != term) else term) or strip_reading(term)
+        use_kana = kana_orthless and not reading
+        if kana_orthless_dj is None:
+            kana_orthless_dj = kana_orthless
+        use_kana_dj = kana_orthless_dj and not reading
         return {
             "rnorm": rnorm,
-            "nhk": self._hits(self.nhk_pair, term, rnorm, pos_hint=pos_hint),
-            "dj": self._hits(self.dj_pair, term, rnorm, pos_hint=pos_hint),
+            "nhk": self._hits(self.nhk_pair, term, rnorm, pos_hint=pos_hint,
+                              kana_idx=self.nhk_kana if use_kana else None),
+            "dj": self._hits(self.dj_pair, term, rnorm, pos_hint=pos_hint,
+                             kana_idx=self.dj_kana if use_kana_dj else None),
         }
 
     def lookup_exact(self, term, reading, pos_hint=None):
@@ -301,17 +368,82 @@ class AccentEngine:
                         "flags": sorted(flags) + ["multi_candidate"]}
         return None
 
+    def _honorific_prefix_fallback(self, term, reading):
+        """お/ご + rear compound accent for plain multi-token headwords.
+
+        Uses the 2026-12-22 user-confirmed rule / Shinmeikai law 92 (rear 0 or
+        o + 1 mora -> 0) and UniDic table 11 P1/P2 formulas.  Deliberately
+        restricted to surface お/ご prefix tokens (not all P-prefixes) to keep
+        the main-dictionary change scoped to the reviewed honorific list.
+        """
+        if not reading:
+            return None
+        nodes = self.tokenize(term)
+        if len(nodes) != 2:
+            return None
+        p, rear = nodes
+        if p.surface not in ("お", "ご"):
+            return None
+        pf, rf = p.feature, rear.feature
+        if getattr(pf, "pos1", None) != "接頭辞":
+            return None
+        if getattr(pf, "aType", None) not in (None, "", "*"):
+            return None
+        ptag = (getattr(pf, "aConType", None) or "").upper()
+        if ptag not in ("P1", "P2"):
+            return None
+        pkana = nk(getattr(pf, "kana", "") or "")
+        rkana = nk(getattr(rf, "kana", "") or "")
+        if not pkana or not rkana or to_hira(pkana + rkana) != to_hira(nk(reading)):
+            return None
+        if getattr(rf, "pos1", None) in (None, "記号"):
+            return None
+        m2, _parts = _parse_atype(getattr(rf, "aType", None))
+        if m2 is None:
+            return None
+        n1 = mora_count(pkana)
+        n2 = mora_count(rkana)
+        if n1 <= 0 or n2 <= 0:
+            return None
+        tail_like = (m2 == 0) or (m2 == n2)
+        if m2 == 0 or (p.surface == "お" and n2 == 1):
+            total = 0
+            why = "用户确认/新明解92：お/ご＋後部0型（或お＋一拍語）→0"
+        elif ptag == "P1":
+            total = 0 if tail_like else (n1 + m2)
+            why = "UniDic表11 P1"
+        else:  # P2
+            total = (n1 + 1) if tail_like else (n1 + m2)
+            why = "UniDic表11 P2"
+        return total, why, (p.surface, ptag, rear.surface, getattr(rf, "pos1", None), m2, n2)
+
     # ------------------------------------------------------------------
     # Decision
     # ------------------------------------------------------------------
-    def decide(self, term, reading, pos_hint=None):
-        key = (term, reading, pos_hint)
+    def decide(self, term, reading, pos_hint=None, allow_kana_new=False,
+               allow_honorific_prefix=False, pos_codes=None):
+        pos_codes = tuple(pos_codes) if pos_codes is not None else None
+        key = (term, reading, pos_hint, bool(allow_kana_new),
+               bool(allow_honorific_prefix), pos_codes)
         cached = self._decisions.get(key)
         if cached is not None:
             return cached
         u, ureason = self.unidic_check(term, reading)
-        lk = self.lookup_hits(term, reading, pos_hint=pos_hint)
+        lk = self.lookup_hits(term, reading, pos_hint=pos_hint,
+                              kana_orthless=bool(u) or (allow_kana_new and not reading),
+                              kana_orthless_dj=bool(u))
         nhk_hits, dj_hits = lk["nhk"], lk["dj"]
+        # Out-of-range UniDic aType: try the NHK entry for the UniDic lemma
+        # orthography (same reading), e.g. 打振る (lemma 打ち振る) -> NHK
+        # ウチフ＼ル[3].  Limited to invalid (> mora count) UniDic values so
+        # mere orthographic variants are not rewritten en masse.
+        if u and not nhk_hits and reading and u["atype"] > mora_count(u.get("kana", "")):
+            lemma = u.get("lemma") or ""
+            if lemma and lemma != term:
+                alt = self._hits(self.nhk_pair, lemma, strip_reading(reading),
+                                 pos_hint=pos_hint)
+                if alt:
+                    nhk_hits = alt
         flags = []
         detail = []
         atype = None
@@ -389,6 +521,15 @@ class AccentEngine:
                 elif orth and orth["nucleus"] is None:
                     flags.append("dict_multi_candidate")
                     detail.append("无读音，按表记匹配 %s 多候选 %s" % (orth["source"], orth["nuclei"]))
+        if atype is None and allow_honorific_prefix:
+            fb = self._honorific_prefix_fallback(term, reading)
+            if fb:
+                atype, why, info = fb
+                source = "prefix_rule"
+                pref, ptag, rear_s, rpos, m2, n2 = info
+                detail.append(
+                    "お/ご接頭辞规则：%s(%s)+%s(%s,aType=%s,%d拍) → %s 型（%s）"
+                    % (pref, ptag, rear_s, rpos, m2, n2, atype, why))
         seen = set()
         flags = [f for f in flags if not (f in seen or seen.add(f))]
         rec = {
@@ -399,5 +540,8 @@ class AccentEngine:
             "nhk_nucs": sorted(nhk_nucs), "dj_nucs": sorted(dj_nucs),
             "u_nucs": sorted(u_nucs),
         }
+        if pos_codes is not None:
+            from main_pitch_fixes import apply_overrides
+            rec = apply_overrides(rec, term, reading, pos_codes)
         self._decisions[key] = rec
         return rec

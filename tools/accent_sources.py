@@ -132,7 +132,12 @@ def parse_nhk_accent_text(inner_html):
         info["nucleus"] = None
         info["tail"] = ""
     info["nuclei"] = [info["nucleus"]] if info["nucleus"] is not None else []
-    info["kana"] = norm_kana("".join(ch for ch in raw if is_kana(ch)))
+    # Apply nasal-g map (カ+U+309A → ガ) before filtering non-kana combining
+    # marks, otherwise カ゚ would drop the mark and become カ.
+    nasal_mapped = raw
+    for src, dst in _NASAL_MAP.items():
+        nasal_mapped = nasal_mapped.replace(src, dst)
+    info["kana"] = norm_kana("".join(ch for ch in nasal_mapped if is_kana(ch)))
     return info
 
 

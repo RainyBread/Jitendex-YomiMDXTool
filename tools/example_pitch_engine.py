@@ -9,7 +9,9 @@ Wraps the vendored Utaer engine (NHK rulebook rules, MIT) and adds:
 * a renderer that turns Utaer's accent units into maintainable HTML pitch
   lines, including multiple nuclei within one unit (e.g. 〜でしょう), with a
   CSS-drawn ┐ drop corner connected to the horizontal high-pitch line;
-* bookkeeping used to generate the example-pitch audit list.
+* bookkeeping used to generate the example-pitch audit list;
+* curated lexical corrections aligned with the fixed main Jitendex pitch
+  edition / 主词典音调修复记录 (see ``example_pitch_main_fixes.py``).
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ for p in (HERE, UTAER_DIR):
         sys.path.insert(0, p)
 
 import reading_authority as RA  # noqa: E402
+import example_pitch_main_fixes as MAIN_FIXES  # noqa: E402
 from accent_core import to_hira, split_morae  # noqa: E402
 
 # Utaer engine modules (vendored)
@@ -301,6 +304,19 @@ class ExamplePitchEngine:
                     accs.append(a)
             if accs:
                 matched.append((e, accs))
+        # Curated lexical corrections aligned with the corrected main pitch
+        # edition (see tools/example_pitch_main_fixes.py); only selected
+        # entries whose main/local authority is unambiguous are listed.
+        sf = MAIN_FIXES.SPAN_OVERRIDES.get(surface)
+        if sf:
+            sf_read, sf_nuc, sf_note = sf
+            if any(RA.eq_read(sf_read, x) for x in (reading_hira, pron_hira) if x):
+                return {
+                    "source": "main_pitch_fix",
+                    "nucleus": int(sf_nuc),
+                    "key": "主词典修复：" + surface,
+                    "variants": [],
+                }
         if matched:
             first_nuclei = {
                 int(accs[0]["nucleus"]) for _, accs in matched
@@ -401,6 +417,54 @@ class ExamplePitchEngine:
                     "variants": [int(a["nucleus"]) for a in accs[1:]
                                  if a.get("nucleus") is not None]}
         return None
+
+    @staticmethod
+    def _main_fix_reading_matches(m, fixed_reading):
+        vals = [RA.norm(m.pron or ""), RA.norm(m.reading or "")]
+        surf = RA.norm(m.morph or "")
+        if RA.is_kana_text(surf):
+            vals.append(surf)
+        return any(v and RA.eq_read(fixed_reading, v) for v in vals)
+
+    @staticmethod
+    def _is_numeral_like(text):
+        return bool(re.search(r"[0-9０-９一二三四五六七八九十百千万億]", text or ""))
+
+    def _apply_main_fix_tokens(self, ctx):
+        """Apply curated lexical corrections from the main pitch fixes.
+
+        Setting accent_raw before stage2 lets compound/suffix/particle rules
+        still derive context-sensitive units; whole-word claims and rule
+        derivations can override the bare lexical value normally.
+        """
+        for idx, m in enumerate(ctx):
+            surf = m.morph or ""
+            if not surf:
+                continue
+            info = None
+            if surf in MAIN_FIXES.POS_OVERRIDES:
+                info = MAIN_FIXES.POS_OVERRIDES[surf].get(m.pos_head)
+            if info is None and surf in MAIN_FIXES.TOKEN_OVERRIDES:
+                info = MAIN_FIXES.TOKEN_OVERRIDES[surf]
+                if surf == "たった":
+                    # UniDic sometimes tags 立った/当たった as 副詞 唯; keep
+                    # the existing rule/UniDic result in that verb context.
+                    prev = ctx[idx - 1] if idx > 0 else None
+                    nxt = ctx[idx + 1] if idx + 1 < len(ctx) else None
+                    if (prev is not None and prev.pos_head == "助詞"
+                            and prev.morph in ("に", "で")
+                            and nxt is not None
+                            and nxt.pos_head in ("名詞", "代名詞")
+                            and not self._is_numeral_like(nxt.morph or "")):
+                        continue
+            if info is None:
+                continue
+            fixed_read, fixed_acc, _note = info
+            if not self._main_fix_reading_matches(m, fixed_read):
+                continue
+            m.accent_raw = str(int(fixed_acc))
+            m.variants = []
+            m.accent_source = "main_pitch_fix"
 
     def _apply_wholeword_units(self, ctx, custom_reports):
         """Merge multi-token spans that form one authoritative dictionary word.
@@ -577,6 +641,7 @@ class ExamplePitchEngine:
                 elif rec["flags"]:
                     conflicts.append(rec)
                     m._reading_conflict = rec
+            self._apply_main_fix_tokens(ctx)
             self._apply_wholeword_units(ctx, custom_reports)
 
         ctx, stage1, cfg = utaer_pipeline._run_context(

@@ -93,6 +93,8 @@ class NucleusSpecialRule(Rule):
         moras = mora_util.split_moras(morph.pron)
         if not moras:
             return False
+        if morph.accent > len(moras):
+            return True                  # 词典调型越界（如 フェデラル 4拍に 5）
         nucleus_index = min(morph.accent, len(moras)) - 1
         if self._is_jin_shift(morphs, i, moras, nucleus_index):
             return True
@@ -101,6 +103,17 @@ class NucleusSpecialRule(Rule):
     def apply(self, morphs: MorphList, i: int) -> None:
         morph = morphs[i]
         moras = mora_util.split_moras(morph.pron)
+        if morph.accent is not None and morph.accent > len(moras):
+            before = morph.accent
+            morph.accent = len(moras)    # 越界调型按尾高上限（拍数）に丸める
+            morph.derived_by = self.rule_id
+            start, end = _join_chain(morphs, i)
+            logic = (
+                f"词典调型 {before} 超过拍数 {len(moras)}（异常数据）→ "
+                f"按尾高上限 {morph.accent} 拍に補正"
+            )
+            morphs.add_report(self, (start, end), logic, morphs.render_range(start, end))
+            return
         nucleus_index = min(morph.accent, len(moras)) - 1
         if self._is_jin_shift(morphs, i, moras, nucleus_index):
             before = morph.accent
