@@ -591,21 +591,35 @@ class PartNoOdakaRule(Rule):
     phase = RulePhase.DERIVATION
 
     def match(self, morphs: MorphList, i: int) -> bool:
-        if not _eligible(morphs, i, NOMINAL_FRONT_POS):
+        if i <= 0:
             return False
         morph = morphs[i]
+        if morph.accent is not None or morph.claimed:
+            return False
+        if "終助詞" in morph.pos:
+            return False
         if mora_util.strip_brackets(morph.pron) != "ノ":
             return False
         prev = morphs[i - 1]
-        if prev.accent is None or prev.mora_count <= 0:
+        if prev.accent is None:
             return False
-        moras = mora_util.split_moras(prev.pron)
+        # 前部はアクセント単位全体で判定（連体詞＋名詞や词典整词合并等）
+        unit_start, n1, nucleus = _front_unit_stats(morphs, i)
+        if n1 <= 0 or nucleus <= 0:
+            return False
+        front_pos = morphs[unit_start].pos_head
+        if (front_pos not in NOMINAL_FRONT_POS
+                and prev.pos_head not in NOMINAL_FRONT_POS):
+            return False
+        moras = []
+        for k in range(unit_start, i):
+            moras.extend(mora_util.split_moras(morphs[k].pron))
         if not moras:
             return False
 
         # 1 拍語のアクセント 1 は**頭高**（尾高と区別しない）→ の 接続で核を保持
         # （用例：絵＼の＝エ＼ノ。NHK Ⅲ-1 2.1 の「頭高型は保持」に従う）。
-        is_odaka = prev.mora_count > 1 and prev.accent == prev.mora_count  # 尾高型
+        is_odaka = n1 > 1 and nucleus == n1  # 尾高型
         last_index = len(moras) - 1
         last_specialish = (
             mora_util.is_special_mora(moras[last_index])
@@ -613,26 +627,91 @@ class PartNoOdakaRule(Rule):
         )
         # 中高型（核が2拍目以降）のみが对象。頭高型（核=1拍目）は の 接续で保持
         # （用例对照：今回→コ＼ンカイノ、廈門→ア＼モイノ、ミソ→ミ＼ソノ）
-        is_mid_high_special = (1 < prev.accent < prev.mora_count) and last_specialish
+        is_mid_high_special = (1 < nucleus < n1) and last_specialish
         if not (is_odaka or is_mid_high_special):
             return False
-        if "数詞" in prev.pos:
+        if any("数詞" in morphs[k].pos for k in range(unit_start, i)):
             return False                      # 数詞（日時・回数等）保留
-        if prev.morph in NO_ODAKA_EXCEPTION_WORDS:
+        if any(morphs[k].morph in NO_ODAKA_EXCEPTION_WORDS
+               for k in range(unit_start, i)):
             return False                      # 顺序词/无声化致尾高等例外表
         return True
 
     def apply(self, morphs: MorphList, i: int) -> None:
-        front, morph = morphs[i - 1], morphs[i]
-        kind = "尾高型" if front.accent == front.mora_count else "中高型（末拍为特殊拍/二重母音副音）"
-        front.accent = 0
+        morph = morphs[i]
+        unit_start, n1, nucleus = _front_unit_stats(morphs, i)
+        kind = "尾高型" if nucleus == n1 else "中高型（末拍为特殊拍/二重母音副音）"
+        for k in range(unit_start, i):
+            morphs[k].accent = 0
+            morphs[k].derived_by = self.rule_id
         morph.accent = 0
-        front.derived_by = morph.derived_by = self.rule_id
+        morph.derived_by = self.rule_id
+        surface_front = "".join(morphs[k].morph for k in range(unit_start, i))
         logic = (
-            f"前部「{front.morph}」为{kind}，「の」接续时名词部分下がり目消失 → "
-            "整体平板化（NHK Ⅲ-1 2.1）"
+            f"前部「{surface_front}」为{kind}，「の」接续时名词部分下がり目消失 → "
+            "整体平板化（NHK Ⅲ-1 2.1；优先于单词固有调型）"
         )
-        morphs.add_report(self, (i - 1, i), logic, morphs.render_range(i - 1, i))
+        morphs.add_report(self, (unit_start, i), logic, morphs.render_range(unit_start, i))
+
+
+class PartNoExceptionRule(Rule):
+    """NHK Ⅲ-1 2.1 の接続例外：下がり目を保持し、尾高変体があれば尾高を取る。
+
+    NHK Ⅲ-1 2.1 は、尾高型＋の の平板化に対する例外として、数詞・順序を表す
+    ことば（イチニチ＼ノ、ツギ＼ノ、ヒャク＼ノ、ニド＼ノ、フタツ＼ノ、ヨソ＼ノ）
+    および無声化で尾高化した語（キチ＼ノ、チカ＼ノ、ヒソ＼ノ）を挙げる。
+    これらの語は「の」接続で下降を保持する。UniDic が頭高/中高を第1候補・
+    尾高を第2候補として持つ場合（基地 1,2 / 地下 1,2 / よそ 1,2）、
+    名詞部分の下降位置を NHK 例の尾高（末尾拍の後）に合わせる。
+    """
+
+    rule_id = "R-PART-NO-EXCEPTION"
+    name = "「の」接続例外・下降保持（尾高変体優先）"
+    source_ref = "NHK Ⅲ-1 2.1 例外（数詞・順序詞・無声化尾高は下降保持）"
+    priority = 211
+    phase = RulePhase.DERIVATION
+
+    def match(self, morphs: MorphList, i: int) -> bool:
+        if i <= 0:
+            return False
+        morph = morphs[i]
+        if morph.accent is not None or morph.claimed:
+            return False
+        if "終助詞" in morph.pos:
+            return False
+        if mora_util.strip_brackets(morph.pron) != "ノ":
+            return False
+        prev = morphs[i - 1]
+        if prev.accent is None or prev.accent <= 0 or prev.mora_count <= 0:
+            return False
+        unit_start, n1, nucleus = _front_unit_stats(morphs, i)
+        if unit_start != i - 1:
+            return False
+        if not any("数詞" in morphs[k].pos for k in range(unit_start, i)) \
+                and prev.morph not in NO_ODAKA_EXCEPTION_WORDS:
+            return False
+        # 既に尾高なら通常の付属語不干渉でよい
+        if nucleus >= n1:
+            return False
+        if n1 not in (prev.variants or []):
+            return False
+        return True
+
+    def apply(self, morphs: MorphList, i: int) -> None:
+        front, morph = morphs[i - 1], morphs[i]
+        unit_start, n1, _ = _front_unit_stats(morphs, i)
+        before = front.accent
+        front.accent = n1
+        front.derived_by = self.rule_id
+        morph.accent = 0
+        morph.derived_by = self.rule_id
+        logic = (
+            f"前部「{front.morph}」为 NHK Ⅲ-1 2.1 的「の」接続例外（数詞・順序詞・"
+            f"無声化尾高）→ 保留下降；同词条尾高变体 {n1} 型优先（{before}→{n1}），"
+            "「の」不干渉"
+        )
+        morphs.add_report(self, (unit_start, i), logic,
+                          morphs.render_range(unit_start, i))
 
 
 class PartDecidingRule(Rule):

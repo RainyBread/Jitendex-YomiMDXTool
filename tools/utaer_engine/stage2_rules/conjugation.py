@@ -79,6 +79,13 @@ class ConjModRule(Rule):
             ):
                 return False
         if a_mod.startswith(("M1@", "M2@", "M4@")):
+            # 受身・使役助動詞（下一段型）の M4 は、助動詞自身の活用形情報。
+            # 前部動詞との結合は F 規則（R-PART-KIFUKU）と助動詞活用規則
+            # （R-AUX-TA-TE / R-AUX-RENYO）で扱う。
+            if (morph.pos_head == "助動詞"
+                    and morph.lemma in ("れる", "られる", "せる", "させる")
+                    and a_mod.startswith("M4@")):
+                return False
             return True
         # 命令形（词典无 aMod 数据；NHK Ⅲ-2 活用形一覧表）
         return morph.conj_form == "命令形" and morph.pos_head == "動詞"
