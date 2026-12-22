@@ -227,58 +227,10 @@ EXAMPLE_EXTRA_CSS = """
 """
 
 PITCH_EXTRA_CSS = """
-/* ---- full-sentence pitch-accent layer (with / without toggle) --------- */
+/* ---- full-sentence pitch-accent layer (always visible) ----------------- */
 .pitch-panel {
     margin-top: 0.3em;
     position: relative;
-}
-
-.pitch-panel input.pitch-switch {
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    position: absolute;
-    width: 1px;
-}
-
-.pitch-toggle {
-    background-color: #f2f2f2;
-    border: 1px solid #8a8a8a;
-    border-radius: 0.9em;
-    color: #444444;
-    cursor: pointer;
-    display: inline-block;
-    font-size: 0.72em;
-    line-height: 1.4;
-    padding: 0.05em 0.55em;
-    -webkit-user-select: none;
-    user-select: none;
-}
-
-.pitch-toggle::after {
-    content: "：有";
-}
-
-.pitch-panel input.pitch-switch:not(:checked) ~ .pitch-toggle {
-    background-color: #fafafa;
-    color: #999999;
-}
-
-.pitch-panel input.pitch-switch:not(:checked) ~ .pitch-toggle::after {
-    content: "：无";
-}
-
-.pitch-panel input.pitch-switch:not(:checked) ~ .pitch-body {
-    display: none;
-}
-
-/* optional global switch: add class "pitch-off" on a wrapper to hide all */
-.pitch-off .pitch-body {
-    display: none;
-}
-
-.pitch-body {
-    margin-top: 0.2em;
 }
 
 .pitch-line {

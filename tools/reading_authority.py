@@ -231,6 +231,7 @@ def _parse_accent_raws(accents):
 def build_nhk_index(accent_db):
     """orth -> list of {key, reads, prons, accents}."""
     idx = collections.defaultdict(list)
+    digit_kanji = str.maketrans("０１２３４５６７８９", "〇一二三四五六七八九")
     for key, e in (accent_db.get("nhk") or {}).items():
         groups = re.findall(r"【(.*?)】", key)
         if not groups:
@@ -245,6 +246,9 @@ def build_nhk_index(accent_db):
                     if "《" in v or "×" in v:
                         continue
                     cands.add(v)
+                    vk = v.translate(digit_kanji)
+                    if vk != v:
+                        cands.add(vk)
         if not cands:
             continue
         # reading alternatives from key prefix and stored reading
@@ -260,7 +264,9 @@ def build_nhk_index(accent_db):
         prons = {a["kana"] for a in accents}
         if not reads and not prons:
             continue
-        rec = {"key": key, "reads": sorted(reads), "prons": sorted(prons), "accents": accents}
+        tags = re.findall(r"［(.*?)］", key)
+        rec = {"key": key, "reads": sorted(reads), "prons": sorted(prons),
+               "accents": accents, "tags": tags}
         for o in cands:
             idx[o].append(rec)
     return dict(idx)

@@ -75,6 +75,412 @@ class ExamplePitchEngine:
         else:
             self.dai_index = {}
         self.resolver = RA.ReadingResolver(self.nhk_index, self.dai_index)
+        # reading-key index for whole-word lookup (kana-only surfaces),
+        # including reading-only NHK headwords such as おすすめ (no 【】).
+        self._nhk_reading = {}
+        seen_keys = set()
+        for key, e in (db.get("nhk") or {}).items():
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            readpart = key.split("【", 1)[0]
+            readpart = re.sub(r"[［（(].*?[］）)]", "", readpart)
+            reads = set()
+            for piece in re.split(r"[・，,／/]", readpart):
+                r = RA.norm(piece)
+                if r and RA.is_kana_text(r):
+                    reads.add(r)
+            for piece in re.split(r"[・，,／/]", e.get("reading") or ""):
+                r = RA.norm(piece)
+                if r and RA.is_kana_text(r):
+                    reads.add(r)
+            accents = RA._parse_accent_raws(e.get("accents"))
+            prons = {a["kana"] for a in accents}
+            rec = {"key": key, "reads": sorted(reads),
+                   "prons": sorted(prons), "accents": accents,
+                   "tags": re.findall(r"［(.*?)］", key)}
+            for r in reads | prons:
+                rk = RA.norm(r)
+                if rk:
+                    self._nhk_reading.setdefault(rk, []).append(rec)
+
+    # ------------------------------------------------------------------
+    # Pre-engine normalization / authoritative whole-word lexical units
+    # ------------------------------------------------------------------
+    def _normalize_prefix_tokens(self, ctx):
+        """Reclassify mis-tagged お/ご prefixes before reading/rules run.
+
+        UniDic sometimes tags sentence-initial ご (e.g. ごゆっくり) as a 副詞
+        (lemma ごっ).  Official UniDic aConType for 御(ご) is P1 and for
+        御(お) is P2; restoring 接頭辞 lets the UniDic table 11 prefix rule
+        apply deterministically.
+        """
+        content_pos = {"名詞", "代名詞", "動詞", "形容詞", "形状詞",
+                       "副詞", "連体詞", "接続詞", "感動詞"}
+        for i, m in enumerate(ctx):
+            if m.morph not in ("お", "ご"):
+                continue
+            if m.pos_head == "接頭辞":
+                continue
+            if RA.norm(m.pron or m.reading or "") not in ("お", "ご"):
+                continue
+            if i + 1 >= len(ctx):
+                continue
+            nxt = ctx[i + 1]
+            if nxt.pos_head not in content_pos or nxt.is_symbol or not nxt.morph:
+                continue
+            m.pos = "接頭辞"
+            m.lemma = "御"
+            m.reading = "ゴ" if m.morph == "ご" else "オ"
+            m.pron = m.reading
+            m.pron_raw = m.pron
+            m.mora_count = 1
+            m.accent_raw = ""
+            m.a_con_type = "P1" if m.morph == "ご" else "P2"
+            m.is_unknown = False
+            m.conj_type = ""
+            m.conj_form = ""
+            m.accent_source = "prefix_normalized"
+
+    def _normalize_aux_stems(self, ctx):
+        """Fix UniDic サ変 未然形-セ stems before passive られる/れる.
+
+        E.g. 魅せられた is the passive + past of 魅せる; UniDic may tag 魅せ
+        as サ行変格 未然形-セ with no aModType (accent 2 = apparent odaka),
+        causing F3 to keep accent 2 instead of deriving passive accent 4.
+        Treating the stem with M4@1 (next-dan stem behavior) lets the normal
+        R-CONJ-MOD + R-PART-KIFUKU path derive ミセラレ＼ル (4) and then
+        R-AUX-TA-TE gives ミセラ＼レタ (3).
+        """
+        for i, m in enumerate(ctx):
+            if m.pos_head != "動詞":
+                continue
+            if "未然形-セ" not in (m.conj_form or ""):
+                continue
+            if "サ行変格" not in (m.conj_type or ""):
+                continue
+            if i + 1 >= len(ctx):
+                continue
+            nxt = ctx[i + 1]
+            if (nxt.pos_head != "助動詞"
+                    or nxt.lemma not in ("られる", "れる")
+                    or not (nxt.morph or "").startswith(("られ", "れ"))):
+                continue
+            if not m.a_mod_type:
+                m.a_mod_type = "M4@1"
+                note = "未然形-セ＋受身助動詞を下一段相当として処理"
+                if note not in (m.notes or []):
+                    m.notes = list(m.notes or []) + [note]
+
+    @staticmethod
+    def _entry_orth_text(entry):
+        key = entry.get("key") or entry.get("orth") or ""
+        groups = re.findall(r"【(.*?)】", key)
+        if groups:
+            digit_kanji = str.maketrans("０１２３４５６７８９", "〇一二三四五六七八九")
+            parts = []
+            for g in groups:
+                for p in re.split(r"[，,・]", g):
+                    p = re.sub(r"《.*?》", "", p).replace("×", "")
+                    if p:
+                        parts.append(p)
+                        pk = p.translate(digit_kanji)
+                        if pk != p:
+                            parts.append(pk)
+            return "".join(parts)
+        # reading-only headword (e.g. おすすめ, ために《×為》, ここに（...）)
+        head = key.split("【", 1)[0]
+        head = re.sub(r"[［（(].*?[］）)]", "", head)
+        extra = []
+        for g in re.findall(r"《(.*?)》", key):
+            cleaned = g.replace("×", "").strip()
+            if cleaned:
+                extra.append(cleaned)
+        return head + (" " + " ".join(extra) if extra else "")
+
+    @staticmethod
+    def _has_kanji(s):
+        return any("\u4e00" <= ch <= "\u9fff" for ch in (s or ""))
+
+    @classmethod
+    def _entry_matches_tokens(cls, entry, span):
+        """Check dictionary headword orthography against token spellings."""
+        key = entry.get("key") or entry.get("orth") or ""
+        groups = re.findall(r"【(.*?)】", key)
+        if not groups:
+            groups = re.findall(r"【(.*?)】", entry.get("orth") or "")
+        if groups:
+            orth_text = cls._entry_orth_text(entry)
+            for t in span:
+                if t.pos_head == "接頭辞":
+                    continue
+                morph = t.morph or ""
+                lemma = t.lemma or ""
+                if (morph and morph in orth_text) or (lemma and lemma in orth_text):
+                    continue
+                if cls._has_kanji(lemma) and any(
+                        ch in orth_text for ch in lemma if cls._has_kanji(ch)):
+                    continue
+                return False
+            return True
+        # Reading-only headword: 《...》 annotation, if present, is the real
+        # kanji orthography (e.g. ために《×為》, もって《×以》); kana is reading.
+        head = re.sub(r"[［（(].*?[］）)]", "", key.split("【", 1)[0])
+        ann = [g.replace("×", "").strip() for g in re.findall(r"《(.*?)》", key)]
+        ann_text = " ".join(x for x in ann if x)
+        if not ann_text:
+            return True
+        for t in span:
+            if t.pos_head == "接頭辞":
+                continue
+            lemma = t.lemma or ""
+            morph = t.morph or ""
+            if cls._has_kanji(lemma):
+                if not any(ch in ann_text for ch in lemma if cls._has_kanji(ch)):
+                    return False
+            elif morph and morph not in head and morph not in ann_text:
+                return False
+        return True
+
+    @staticmethod
+    def _entry_context_ok(entry, next_tok):
+        """Disambiguate NHK usage-tagged homographs (e.g. 一日［名詞］/［副詞］)."""
+        tags = " ".join(entry.get("tags") or [])
+        if next_tok is None:
+            return True
+        if not tags:
+            return False
+        pos = next_tok.pos_head
+        morph = next_tok.morph or ""
+        noun_ctx = (pos in ("助詞", "助動詞", "名詞", "代名詞", "連体詞")
+                    or next_tok.is_boundary)
+        if noun_ctx:
+            if "名詞" in tags:
+                return True
+            if "副詞" in tags:
+                return False
+        if pos in ("動詞", "形容詞", "形状詞") or morph == "な":
+            if "副詞" in tags:
+                return True
+            if "名詞" in tags:
+                return False
+        return True
+
+    def _lookup_wholeword(self, surface, pron_hira, reading_hira, span=None,
+                          next_tok=None):
+        """Look up a whole-word accent from NHK (Utaer-Doc authority) then Daijirin."""
+        if not surface:
+            return None
+        rd = reading_hira or pron_hira
+        # Exact orthographic surface lookup: NHK first, then Daijirin.
+        if span is not None:
+            if any(t.pos_head == "助動詞" for t in span):
+                return None          # verb/aux chains are handled by F/chain rules
+        has_prefix = bool(span and any(t.pos_head == "接頭辞" for t in span))
+        has_particle = bool(span and any(t.pos_head == "助詞" for t in span))
+        nhk_entries = sorted(
+            self.nhk_index.get(surface, []),
+            key=lambda e: (1 if str(e.get("key") or "").startswith("〜") else 0,
+                           str(e.get("key") or "")))
+        matched = []
+        for e in nhk_entries:
+            if not (any(RA.eq_read(rd, r) for r in e.get("reads") or [])
+                    or any(RA.eq_read(pron_hira, r) for r in e.get("prons") or [])):
+                continue
+            # Kana-only reading headwords (e.g. ここに, ことに, どうか) may be
+            # unrelated homographs of content+particle sequences; require a
+            # kanji-bearing headword, a prefix construction, or a pure
+            # content-token sequence to accept them.
+            if span is not None:
+                if not self._entry_matches_tokens(e, span):
+                    continue
+            accs = []
+            for a in e.get("accents") or []:
+                kana = a.get("kana") or ""
+                if kana and (RA.eq_read(pron_hira, kana) or RA.eq_read(rd, kana)):
+                    accs.append(a)
+            if accs:
+                matched.append((e, accs))
+        if matched:
+            first_nuclei = {
+                int(accs[0]["nucleus"]) for _, accs in matched
+                if accs and accs[0].get("nucleus") is not None}
+            if len(first_nuclei) != 1:
+                filtered = [(e, accs) for e, accs in matched
+                            if self._entry_context_ok(e, next_tok)]
+                if filtered:
+                    matched = filtered
+                    first_nuclei = {
+                        int(accs[0]["nucleus"]) for _, accs in matched
+                        if accs and accs[0].get("nucleus") is not None}
+            if len(first_nuclei) != 1:
+                # still context-free ambiguous (e.g. same-POS homographs):
+                # leave the normal UniDic/rule path instead of guessing.
+                return None
+            e, accs = matched[0]
+            return {
+                "source": "nhk",
+                "nucleus": int(accs[0]["nucleus"]),
+                "key": e.get("key"),
+                "variants": [int(a["nucleus"]) for a in accs[1:]
+                             if a.get("nucleus") is not None],
+            }
+        dai_matches = []
+        for e in self.dai_index.get(surface, []):
+            if not RA.eq_read(rd, e.get("reading") or ""):
+                continue
+            accs = [int(x) for x in (e.get("accents") or []) if isinstance(x, int)]
+            if accs:
+                dai_matches.append((e, accs))
+        if dai_matches:
+            first = {accs[0] for _, accs in dai_matches}
+            if len(first) == 1:
+                e, accs = dai_matches[0]
+                return {"source": "daijirin", "nucleus": accs[0],
+                        "key": e.get("key"), "variants": accs[1:]}
+        # Kana-only surface: consult NHK reading index.  To avoid matching a
+        # homophone with unrelated kanji (e.g. いた→板, せいか→声価, した+い),
+        # require the dictionary headword's orthography to be consistent with
+        # the tokens' surface/lemma spellings, and require a unique first accent.
+        surf_n = RA.norm(surface)
+        if not RA.is_kana_text(surf_n):
+            return None
+        keys_to_try = []
+        for x in (surf_n, RA.norm(reading_hira)):
+            if x and x not in keys_to_try:
+                keys_to_try.append(x)
+        raw_entries = []
+        seen = set()
+        for key in keys_to_try:
+            for e in self._nhk_reading.get(key) or []:
+                ek = e.get("key")
+                if ek in seen:
+                    continue
+                seen.add(ek)
+                raw_entries.append(e)
+        if not raw_entries:
+            return None
+        entries = []
+        for e in raw_entries:
+            if span is not None:
+                orth_text = self._entry_orth_text(e)
+                if not orth_text:
+                    continue
+                if (has_particle and not has_prefix
+                        and not self._has_kanji(orth_text)):
+                    continue
+                if not self._entry_matches_tokens(e, span):
+                    continue
+            entries.append(e)
+        if not entries:
+            return None
+        matches = []
+        for e in entries:
+            if str(e.get("key") or "").startswith("〜"):
+                continue
+            accs = []
+            for a in e.get("accents") or []:
+                kana = a.get("kana") or ""
+                if kana and RA.eq_read(pron_hira, kana):
+                    accs.append(a)
+            if accs:
+                matches.append((e, accs))
+        nuclei = {int(accs[0]["nucleus"]) for _, accs in matches
+                  if accs[0].get("nucleus") is not None}
+        if len(nuclei) > 1:
+            filtered = [(e, accs) for e, accs in matches
+                        if self._entry_context_ok(e, next_tok)]
+            if filtered:
+                matches = filtered
+                nuclei = {int(accs[0]["nucleus"]) for _, accs in matches
+                          if accs[0].get("nucleus") is not None}
+        if matches and len(nuclei) == 1:
+            e, accs = matches[0]
+            return {"source": "nhk-reading", "nucleus": int(accs[0]["nucleus"]),
+                    "key": e.get("key"),
+                    "variants": [int(a["nucleus"]) for a in accs[1:]
+                                 if a.get("nucleus") is not None]}
+        return None
+
+    def _apply_wholeword_units(self, ctx, custom_reports):
+        """Merge multi-token spans that form one authoritative dictionary word.
+
+        Rules authority: Utaer-Doc/NHK dictionary whole-word entries (e.g.
+        今まで イママ＼デ, 一生懸命 イッショーケ＼ンメー, 何も ナニモ━,
+        その場 ソノバ━) take precedence over UniDic's minimal-token split.
+        """
+        n = len(ctx)
+        i = 0
+        while i < n:
+            first = ctx[i]
+            if (first.claimed or not first.morph
+                    or first.pos_head in ("補助記号", "記号", "空白")
+                    or first.pos_head in ("助詞", "助動詞")):
+                i += 1
+                continue
+            # gather a short run of non-symbol tokens
+            run = []
+            j = i
+            while j < n and len(run) < 5:
+                t = ctx[j]
+                if (not t.morph or t.is_symbol or t.claimed
+                        or t.pos_head in ("補助記号", "記号", "空白")):
+                    break
+                run.append(t)
+                j += 1
+            matched = None
+            for end in range(len(run), 1, -1):
+                span = run[:end]
+                surface = "".join(t.morph for t in span)
+                pron_parts = [RA.norm(t.pron or "") for t in span]
+                read_parts = [RA.norm(t.reading or "") for t in span]
+                if any(not x for x in pron_parts) or any(not x for x in read_parts):
+                    continue
+                pron_h = "".join(pron_parts)
+                read_h = "".join(read_parts)
+                total_moras = sum(
+                    (t.mora_count or len(mora_util.split_moras(t.pron or "")))
+                    for t in span)
+                nxt_tok = ctx[i + end] if i + end < n else None
+                info = self._lookup_wholeword(surface, pron_h, read_h, span, nxt_tok)
+                if info is None:
+                    continue
+                nuc = info["nucleus"]
+                if nuc < 0 or nuc > total_moras:
+                    continue
+                matched = (span, surface, pron_h, nuc, info, total_moras)
+                break
+            if matched is None:
+                i += 1
+                continue
+            span, surface, pron_h, nuc, info, total_moras = matched
+            end_idx = i + len(span) - 1
+            for k, t in enumerate(span):
+                t.accent = 0
+                t.claimed = True
+                t.derived_by = "R-AUTH-WHOLEWORD"
+                t.join_next = (k < len(span) - 1)
+            if nuc > 0:
+                cum = 0
+                for t in span:
+                    mc = t.mora_count or len(mora_util.split_moras(t.pron or ""))
+                    if cum < nuc <= cum + mc:
+                        t.accent = nuc - cum
+                        break
+                    cum += mc
+            custom_reports.append({
+                "rule_id": "R-AUTH-WHOLEWORD",
+                "name": "权威词典整词调型（多形态素合并）",
+                "source_ref": "Utaer 文档（third_party/Utaer-Doc）NHK 音调资料整词条目（次位：大辞林）",
+                "target": [i, end_idx],
+                "logic": (
+                    f"「{surface}」为权威词典整词条目（{info.get('key') or surface}，"
+                    f"读音 {pron_h}，调型 {nuc}）→ 无视 UniDic 最小切分，"
+                    "合并为单一アクセント単位并按词典调型"
+                ),
+                "result": ctx.render_range(i, end_idx),
+            })
+            i = end_idx + 1
 
     # ------------------------------------------------------------------
     # Analysis
@@ -84,9 +490,12 @@ class ExamplePitchEngine:
         corrections = []
         conflicts = []
         token_spans = []
+        custom_reports = []
 
         def hook(ctx, stage1_result):
             nonlocal token_spans
+            self._normalize_prefix_tokens(ctx)
+            self._normalize_aux_stems(ctx)
             tokens_info = []
             for m in ctx:
                 tokens_info.append({
@@ -168,6 +577,7 @@ class ExamplePitchEngine:
                 elif rec["flags"]:
                     conflicts.append(rec)
                     m._reading_conflict = rec
+            self._apply_wholeword_units(ctx, custom_reports)
 
         ctx, stage1, cfg = utaer_pipeline._run_context(
             text, config=self.config, morph_hook=hook)
@@ -199,7 +609,7 @@ class ExamplePitchEngine:
             })
         units = [{"unit_id": u.unit_id, "start": u.start, "end": u.end}
                  for u in ctx.units]
-        rules = utaer_pipeline.assemble_rule_report(ctx)["matched_rules"]
+        rules = utaer_pipeline.assemble_rule_report(ctx)["matched_rules"] + custom_reports
         rule_map = [[] for _ in tokens]
         for ru in rules:
             if ru["rule_id"] == "R-MULTI-UNIT":
@@ -234,6 +644,10 @@ def display_reading_token(t, pron_moras):
     elif t.get("lemma") == t.get("morph"):
         # uninflected token: prefer the orthographic reading (がくせい, きょう, は, を)
         s = RA.norm(t.get("reading") or "")
+    elif RA.is_kana_text(RA.norm(t.get("morph") or "")):
+        # kana surface (e.g. いっしょう + けんめい): keep the sentence spelling
+        # instead of UniDic's phonetic long-vowel pron (いっしょー...).
+        s = RA.norm(t.get("morph") or "")
     else:
         # inflected / auxiliary token: Utaer's ``reading`` column holds the
         # lemma reading (e.g. ませ→マス, で→テ), while ``pron`` is the surface form.
@@ -356,29 +770,95 @@ def analyze_units_for_render(analysis):
     return out
 
 
+def _peaks_from_hl(hl):
+    """A ┐ is drawn after the last H of every continuous H run."""
+    return {i for i in range(len(hl))
+            if hl[i] == "H" and (i == len(hl) - 1 or hl[i + 1] == "L")}
+
+
+def analyze_sentence_render(analysis):
+    """Build sentence-level pitch groups (H/L runs independent of unit splits).
+
+    Unit-local H/L patterns are concatenated; when a preceding unit is heiban
+    (no downstep) and ends H while the next unit starts H, the two units are
+    rendered as one continuous high plateau — e.g. この/りろん (LH + HLL) →
+    このり↓ろん (LHHLL) rather than two separate drops.
+    """
+    units = analyze_units_for_render(analysis)
+    out = []
+    cur = None
+    prev_local = None
+
+    def flush():
+        nonlocal cur, prev_local
+        if cur is not None:
+            out.append(cur)
+        cur = None
+        prev_local = None
+
+    for g in units:
+        if g["kind"] == "nonpitch":
+            flush()
+            for it in g["items"]:
+                out.append({"kind": "nonpitch_item", "item": it})
+            continue
+        local_hl = list(g["hl"])
+        local_falls = list(g["falls"])
+        can_merge = False
+        if (cur is not None and prev_local and local_hl
+                and cur["items"] and cur["items"][-1]["kind"] == "pitch"
+                and g["items"] and g["items"][0]["kind"] == "pitch"):
+            prev_hl = prev_local["hl"]
+            prev_falls = prev_local["falls"]
+            if (not prev_falls and prev_hl and prev_hl[-1] == "H"
+                    and local_hl[0] == "H"):
+                can_merge = True
+        if can_merge:
+            offset = len(cur["hl"])
+            cur["hl"].extend(local_hl)
+            cur["falls"].extend(f + offset for f in local_falls)
+            cur["items"].extend(g["items"])
+            cur["unit_ids"].append(g["unit_id"])
+            cur["surface"] += g["surface"]
+            cur["reading"] += g["reading"]
+            prev_local = {"hl": local_hl, "falls": local_falls}
+        else:
+            flush()
+            cur = {
+                "kind": "pitch", "items": list(g["items"]),
+                "surface": g["surface"], "reading": g["reading"],
+                "hl": list(local_hl), "falls": list(local_falls),
+                "unit_ids": [g["unit_id"]],
+            }
+            prev_local = {"hl": local_hl, "falls": local_falls}
+    flush()
+    for grp in out:
+        if grp.get("kind") == "pitch":
+            grp["peaks"] = _peaks_from_hl(grp["hl"])
+            grp["accent"] = grp["falls"][0] if grp["falls"] else 0
+    return out
+
+
 def render_pitch_line(analysis):
     """Render one sentence's pitch line HTML (without panel wrapper)."""
-    groups = analyze_units_for_render(analysis)
+    groups = analyze_sentence_render(analysis)
     parts = []
-    for g in groups:
-        if g["kind"] == "nonpitch":
-            for it in g["items"]:
-                cls = "pu p-punct" if it["kind"] == "punct" else "pu p-unknown"
-                if it["surface"]:
-                    parts.append('<span class="%s">%s</span>' % (cls, esc(it["surface"])))
+    for grp in groups:
+        if grp["kind"] == "nonpitch_item":
+            it = grp["item"]
+            cls = "pu p-punct" if it["kind"] == "punct" else "pu p-unknown"
+            if it["surface"]:
+                parts.append('<span class="%s">%s</span>' % (cls, esc(it["surface"])))
             continue
-        # assign global mora indices per pitch item
+        g = grp
         idx = 0
-        mora_entries = []  # (item, local mora index, global index)
+        mora_by_item = {}
         for it in g["items"]:
             if it["kind"] != "pitch":
                 continue
             for m in it["display_moras"]:
-                mora_entries.append((it, m, idx))
+                mora_by_item.setdefault(id(it), []).append((m, idx))
                 idx += 1
-        mora_by_item = {}
-        for it, m, gi in mora_entries:
-            mora_by_item.setdefault(id(it), []).append((m, gi))
         data_attrs = (
             'data-s="%s" data-r="%s" data-a="%s" data-f="%s" data-p="%s"'
             % (esc_attr(g["surface"]), esc_attr(g["reading"]), g["accent"],
@@ -409,13 +889,9 @@ def render_pitch_line(analysis):
     return '<div class="pitch-line" lang="ja">%s</div>' % "".join(parts)
 
 
-def render_pitch_panel(analysis, uid):
-    line = render_pitch_line(analysis)
-    return ('<div class="pitch-panel">'
-            '<input type="checkbox" id="%s" class="pitch-switch" checked="checked">'
-            '<label for="%s" class="pitch-toggle">音调</label>'
-            '<div class="pitch-body">%s</div>'
-            '</div>' % (esc_attr(uid), esc_attr(uid), line))
+def render_pitch_panel(analysis, uid=None):
+    """Pitch layer without any on/off toggle (always shown)."""
+    return '<div class="pitch-panel">%s</div>' % render_pitch_line(analysis)
 
 
 def nhk_notation(analysis):

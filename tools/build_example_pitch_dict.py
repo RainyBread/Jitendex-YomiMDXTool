@@ -3,12 +3,12 @@
 """Build the tuned full-sentence pitch-accent edition of the Jitendex example
 dictionary (does not overwrite the plain example dictionary).
 
-Engine: vendored Utaer engine (NHK 日本語発音アクセント新辞典 rulebooks,
-UniDic-CWJ 2025.12), plus authoritative reading correction
-(NHK accent dictionary > 大辞林 > Jitendex example ruby) before rule
-application.  The pitch layer renders each accent unit with a horizontal
-high-pitch line joined to a CSS-drawn ┐ drop corner, supports multiple nuclei
-inside one unit, and keeps the pure-CSS "有/无音调" checkbox toggle.
+Engine: vendored Utaer engine (Utaer 文档 / third_party/Utaer-Doc 的
+NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书与 UniDic-CWJ 2025.12),
+plus authoritative reading correction (Utaer 文档所载 NHK 音调资料 >
+大辞林 > Jitendex example ruby) before rule application.  The pitch layer
+renders sentence-level H/L mora marks joined to CSS-drawn ┐ drop corners,
+supports multiple nuclei, and has no on/off toggle (always shown).
 
 Audit list (uncertain units) is written outside the repository (reports/):
   --audit-md reports/after_example_tuning/例句音调审核清单.md
@@ -96,10 +96,10 @@ def write_audit(path_md, path_csv, rows, stats):
             lines.append("  - %s：%d" % (cat, len(rs)))
         lines.append("")
         lines.append("## 审核依据与说明\n")
-        lines.append("- 读音权威顺序：NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby；")
-        lines.append("  仅当 NHK/大辞林未命中或支持 ruby 时采用 ruby 读音；UniDic 读音与权威冲突时以权威为准。")
-        lines.append("- 音调规则：以 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书（Utaer-Doc/NHK）"
-                     "与 UniDic-CWJ 2025.12 原始数据为第一权威；Utaer 规则引擎的确定性推导。")
+        lines.append("- 读音权威顺序：Utaer 文档（third_party/Utaer-Doc，含 NHK 日本語発音アクセント新辞典 规则/音调资料）> 大辞林 > 例句自带 ruby；")
+        lines.append("  仅当 Utaer 文档音调资料/大辞林未命中或支持 ruby 时采用 ruby 读音；UniDic 读音与权威冲突时以权威为准。")
+        lines.append("- 音调规则：以 Utaer 文档（third_party/Utaer-Doc 的 NHK Ⅰ/Ⅱ/Ⅲ 规则书与 UniDic 手册）"
+                     "及 UniDic-CWJ 2025.12 原始数据为第一权威；Utaer 规则引擎的确定性推导。")
         lines.append("- 审核分类含义：")
         lines.append("  - **未知词/语种倾向兜底**：词条未收录或仅按 NHK 語種傾向/默认平板兜底，非词典直取。")
         lines.append("  - **读音/调型修正待复核**：读音按 ruby/连浊/促音变或词典改写，且缺少独立调型确认或多调型候选取首。")
@@ -245,11 +245,18 @@ def main(argv=None):
         "\n\n## 全句音调版补充说明（本次更新）\n\n"
         "- 例句词条额外包含“全句音调”层：以 UniDic-CWJ 2025.12（NINJAL，GPL/LGPL/BSD）"
         "的分词与 `aType`/`aConType`/`aModType` 为依据，音调核推导采用 Utaer 项目的确定性规则引擎"
-        "（MIT License，参考 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书）；不采用统计/机器学习推测。\n"
-        "- 读音先经权威顺序修正：NHK 日本語発音アクセント新辞典 > 大辞林 > 例句自带 ruby；"
-        "UniDic 读音与权威词典不符时（如「琴」ごと→こと），以权威读音覆盖后重新推导音调。\n"
-        "- 音调层以结构化 HTML（音调单位 / 拍级 `span` 与 `data-*` 属性）生成；最高音高点"
-        "以 CSS 绘制的“┐”下降线与前接高拍横线连成一体；样式表提供纯 CSS 开关切换“有/无音调”。\n"
+        "（MIT License，参考 third_party/Utaer-Doc 的 NHK 日本語発音アクセント新辞典 Ⅰ/Ⅱ/Ⅲ 规则书与 UniDic 手册）；"
+        "不采用统计/机器学习推测。\n"
+        "- 读音/音调权威顺序：Utaer 文档（third_party/Utaer-Doc，含 NHK 音调资料）> 大辞林 > 例句自带 ruby；"
+        "UniDic 读音或调型与权威资料不符时（如「琴」ごと→こと），以权威覆盖后重新推导。\n"
+        "- 依据 Utaer 文档补充/校正：助詞连链在已下降句节不再二次下降的前提下插入下降核；"
+        "「の」特殊处理优先于单词固有调型（如 花の・米の・一日の）；接頭辞 お/ご 按 UniDic 表11 P1/P2 结合；"
+        "「一生懸命」「今まで」「何も」「その場」等整词条目按权威词典整体定调；"
+        "句子级 H/L 连续高音平台（如 この理論 → このり↓ろん）按 L/H 标记决定下降位置，不依赖単位切分；"
+        "助動詞「ず」与「ない」同型（知られず 0）、受身/使役活用（魅せられた 3、守らせて 3、守らせ 3、守らせない 4）、"
+        "形式名詞「ものだ」保持 2 型。\n"
+        "- 音调层以结构化 HTML（句子级音调组 / 拍级 `span` 与 `data-*` 属性）生成；最高音高点"
+        "以 CSS 绘制的“┐”下降线与前接高拍横线连成一体；不设音调开关，音调层始终显示。\n"
         "- 不确定条目的音调审核清单另行生成，不包含在本词典包内。\n")
     about_md += ("\n- 例句总数：%d 条\n- 转换构建时间：%s\n" % (len(examples), time.strftime("%Y-%m-%d")))
     if ABOUT_KEY in records:
@@ -262,9 +269,9 @@ def main(argv=None):
     css = L.write_style_with_extra(args.style, L.EXAMPLE_EXTRA_CSS + L.PITCH_EXTRA_CSS, out_dir, title)
     description = (
         "Jitendex 例句词典（全句音调版）：与 Jitendex例句词典 相同的 %d 条例句，"
-        "每条追加基于 UniDic 2025.12 与 NHK 音调规则书（Utaer 规则引擎）的全句音调标记；"
-        "读音经 NHK 发音词典/大辞林/原例句 ruby 权威校正；最高点以与横线连体的 ┐ 下降线标示，"
-        "并通过 CSS 提供“有/无音调”切换。\n\n"
+        "每条追加基于 UniDic 2025.12 与 Utaer 文档（NHK 音调规则书/UniDic 手册）的全句音调标记；"
+        "读音经 Utaer 文档音调资料/大辞林/原例句 ruby 权威校正；最高点以与横线连体的 ┐ 下降线标示，"
+        "不设音调开关。\n\n"
         "Original Jitendex by Stephen Kraus (CC BY-SA 4.0). "
         "Example sentences provided by Tatoeba (CC BY 2.0 FR). "
         "Pitch data: UniDic (NINJAL, BSD) / Utaer engine (MIT) / NHK 日本語発音アクセント新辞典 / 大辞林 (local reference).\n"
@@ -283,7 +290,7 @@ def main(argv=None):
     if args.stats_out:
         os.makedirs(os.path.dirname(os.path.abspath(args.stats_out)), exist_ok=True)
         lines = []
-        lines.append("# 例句词典全句音调版 生成统计（NHK 规则调优版）\n")
+        lines.append("# 例句词典全句音调版 生成统计（Utaer 文档/NHK 规则校正版）\n")
         lines.append("- 例句数：%d" % stats["sentences"])
         lines.append("- 音调单位：%d（平板 %d，单核 %d，单位内多核 %d）" % (
             stats["units_pitch"], stats["units_heiban"],
